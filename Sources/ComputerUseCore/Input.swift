@@ -63,12 +63,13 @@ func mouse(_ c: Context, _ at: CGPoint, button: String, count: Int, flags: CGEve
         activated = UInt32(wid)
         usleep(50_000)
     }
-    defer { if let wid = activated { usleep(100_000); _ = postAppActivation(c, wid: wid, active: false) } }
     let (down, up, b): (CGEventType, CGEventType, CGMouseButton) = switch button {
         case "right", "r": (.rightMouseDown, .rightMouseUp, .right)
         case "middle", "m": (.otherMouseDown, .otherMouseUp, .center)
         default: (.leftMouseDown, .leftMouseUp, .left)
     }
+    // Left clicks only: "deactivated" after a right or middle click would close the context menu it opened.
+    defer { if let wid = activated, b == .left { usleep(100_000); _ = postAppActivation(c, wid: wid, active: false) } }
     post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: b), c)
     for n in 1...max(1, min(count, 3)) {
         for type in [down, up] {
