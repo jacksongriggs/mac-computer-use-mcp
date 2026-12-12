@@ -36,7 +36,34 @@ private func isMouse(_ t: CGEventType) -> Bool {
     [.mouseMoved, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
      .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel].contains(t)
 }
+// Focus without raise (after trycua/cua skylight.rs): before a click on a background app, post AppKit's "application
+// activated" record (type 0x0d, subtype 1 at 0x8a, window id at 0x3c) to that app only, and "deactivated" after.
+// MainStage ignores background clicks without it. WindowServer's front app is untouched. Private SkyLight calls: a
+// missing symbol skips the step. MCU_FOCUS_WITHOUT_RAISE=0 turns it off.
+private let skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+private func sym<T>(_ name: String, _: T.Type) -> T? { dlsym(skylight, name).map { unsafeBitCast($0, to: T.self) } }
+private let mainConnection = sym("CGSMainConnectionID", (@convention(c) () -> UInt32).self)
+private let windowOwner = sym("SLSGetWindowOwner", (@convention(c) (UInt32, UInt32, UnsafeMutablePointer<UInt32>) -> Int32).self)
+private let connectionPSN = sym("SLSGetConnectionPSN", (@convention(c) (UInt32, UnsafeMutableRawPointer) -> Int32).self)
+private let postRecord = sym("SLPSPostEventRecordTo", (@convention(c) (UnsafeRawPointer, UnsafeRawPointer) -> Int32).self)
+private func postAppActivation(_ c: Context, wid: UInt32, active: Bool) -> Bool {
+    guard let mainConnection, let windowOwner, let connectionPSN, let postRecord else { return false }
+    var owner: UInt32 = 0, psn = [UInt8](repeating: 0, count: 8)
+    guard windowOwner(mainConnection(), wid, &owner) == 0, owner != 0, connectionPSN(owner, &psn) == 0 else { return false }
+    var record = [UInt8](repeating: 0, count: 0xF8)
+    record[0x04] = 0xF8; record[0x08] = 0x0D; record[0x8A] = active ? 1 : 2
+    withUnsafeBytes(of: wid.littleEndian) { record.replaceSubrange(0x3C..<0x40, with: $0) }
+    return postRecord(psn, record) == 0
+}
+private let focusWithoutRaise = ProcessInfo.processInfo.environment["MCU_FOCUS_WITHOUT_RAISE"] != "0"
 func mouse(_ c: Context, _ at: CGPoint, button: String, count: Int, flags: CGEventFlags) {
+    var activated: UInt32?
+    if focusWithoutRaise, let wid = c.session.windowID, NSWorkspace.shared.frontmostApplication?.processIdentifier != c.app.processIdentifier,
+       postAppActivation(c, wid: UInt32(wid), active: true) {
+        activated = UInt32(wid)
+        usleep(50_000)
+    }
+    defer { if let wid = activated { usleep(100_000); _ = postAppActivation(c, wid: wid, active: false) } }
     let (down, up, b): (CGEventType, CGEventType, CGMouseButton) = switch button {
         case "right", "r": (.rightMouseDown, .rightMouseUp, .right)
         case "middle", "m": (.otherMouseDown, .otherMouseUp, .center)
