@@ -8,13 +8,33 @@ import Carbon
 struct Context { let app: NSRunningApplication; let session: AppSession; let appEl: AXUIElement }
 
 let source = CGEventSource(stateID: .privateState)
+// Private CoreGraphics call that sets a mouse event's point in window coordinates. AppKit apps hit-test a
+// postToPid click with it; without it the click lands nowhere (jhg fork: seen in TextEdit, MainStage, Dorico).
+private typealias SetWindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
+private let setWindowLocation: SetWindowLocation? = {
+    guard let cg = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+          let sym = dlsym(cg, "CGEventSetWindowLocation") else { return nil }
+    return unsafeBitCast(sym, to: SetWindowLocation.self)
+}()
+// Undocumented field 51: the window the event is addressed to.
+private let windowNumberField = CGEventField(rawValue: 51)!
 func post(_ e: CGEvent?, _ c: Context) {
     guard let e else { return }
     if let wid = c.session.windowID {
         e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(wid))
         e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(wid))
+        if isMouse(e.type) {
+            e.setIntegerValueField(windowNumberField, value: Int64(wid))
+            if let frame = c.session.windowFrame, let setWindowLocation {
+                setWindowLocation(e, CGPoint(x: e.location.x - frame.minX, y: e.location.y - frame.minY))
+            }
+        }
     }
     e.postToPid(c.app.processIdentifier)
+}
+private func isMouse(_ t: CGEventType) -> Bool {
+    [.mouseMoved, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+     .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel].contains(t)
 }
 func mouse(_ c: Context, _ at: CGPoint, button: String, count: Int, flags: CGEventFlags) {
     let (down, up, b): (CGEventType, CGEventType, CGMouseButton) = switch button {
