@@ -7,7 +7,10 @@ import Carbon
 
 struct Context { let app: NSRunningApplication; let session: AppSession; let appEl: AXUIElement }
 
-let source = CGEventSource(stateID: .privateState)
+// Diagnostic switches (jhg/mouse-variants): MCU_SRC=hid, MCU_WINLOC=local|screen|none, MCU_CUA=1, MCU_SETTLE=ms.
+private let env = ProcessInfo.processInfo.environment
+let source = CGEventSource(stateID: env["MCU_SRC"] == "hid" ? .hidSystemState : .privateState)
+private let clickGroup = Int64(Date().timeIntervalSince1970 * 1000) & 0x7fffffff
 // Private CoreGraphics call that sets a mouse event's point in window coordinates. AppKit apps hit-test a
 // postToPid click with it; without it the click lands nowhere (jhg fork: seen in TextEdit, MainStage, Dorico).
 private typealias SetWindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
@@ -25,8 +28,17 @@ func post(_ e: CGEvent?, _ c: Context) {
         e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(wid))
         if isMouse(e.type) {
             e.setIntegerValueField(windowNumberField, value: Int64(wid))
-            if let frame = c.session.windowFrame, let setWindowLocation {
-                setWindowLocation(e, CGPoint(x: e.location.x - frame.minX, y: e.location.y - frame.minY))
+            let mode = env["MCU_WINLOC"] ?? "local"
+            if let frame = c.session.windowFrame, let setWindowLocation, mode != "none" {
+                setWindowLocation(e, mode == "screen" ? e.location
+                    : CGPoint(x: e.location.x - frame.minX, y: e.location.y - frame.minY))
+            }
+            if env["MCU_CUA"] == "1" {
+                let button: Int64 = [.rightMouseDown, .rightMouseUp].contains(e.type) ? 1 : 0
+                e.setIntegerValueField(.mouseEventButtonNumber, value: button)
+                e.setIntegerValueField(.mouseEventSubtype, value: e.type == .mouseMoved ? 0 : 3)
+                e.setIntegerValueField(CGEventField(rawValue: 58)!, value: clickGroup)
+                e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(c.app.processIdentifier))
             }
         }
     }
@@ -43,6 +55,7 @@ func mouse(_ c: Context, _ at: CGPoint, button: String, count: Int, flags: CGEve
         default: (.leftMouseDown, .leftMouseUp, .left)
     }
     post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: b), c)
+    if let ms = env["MCU_SETTLE"].flatMap(UInt32.init) { usleep(ms * 1000) }
     for n in 1...max(1, min(count, 3)) {
         for type in [down, up] {
             let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: b)
