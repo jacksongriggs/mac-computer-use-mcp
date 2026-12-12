@@ -37,7 +37,7 @@ private func isMouse(_ t: CGEventType) -> Bool {
      .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel].contains(t)
 }
 // Focus without raise (after trycua/cua skylight.rs): before a click on a background app, post AppKit's "application
-// activated" record (type 0x0d, subtype 1 at 0x8a, window id at 0x3c) to that app only, and "deactivated" after.
+// activated" record (type 0x0d, subtype 1 at 0x8a, window id at 0x3c) to that app only, and "deactivated" after a left click.
 // MainStage ignores background clicks without it. WindowServer's front app is untouched. Private SkyLight calls: a
 // missing symbol skips the step. MCU_FOCUS_WITHOUT_RAISE=0 turns it off.
 private let skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
