@@ -33,7 +33,16 @@ public enum Engine {
         case "press_key":
             let c = try context(input)
             Indicator.cursor(nil)
-            return try press(c, (input["key"] as? String ?? "").trimmingCharacters(in: .whitespaces), hold: (input["duration"] as? NSNumber)?.doubleValue ?? 0)
+            let foreground = input["foreground"] as? Bool ?? false, autoRepeat = input["auto_repeat"] as? Bool ?? false
+            let key = (input["key"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            if let steps = input["steps"] {
+                guard key.isEmpty else { throw Failure("Give key or steps, not both.") }
+                guard let lines = steps as? [Any], case let strings = lines.compactMap({ $0 as? String }), strings.count == lines.count else { throw Failure("steps must be a list of strings such as \"keydown shift\".") }
+                return try keyScript(c, strings, foreground: foreground, autoRepeat: autoRepeat)
+            }
+            guard !key.isEmpty else { throw Failure("Give key, or steps for a key script.") }
+            guard !foreground && !autoRepeat else { throw Failure("foreground and auto_repeat apply to steps: write the key as a script, such as [\"keydown \(key)\", \"sleep 1\", \"keyup \(key)\"].") }
+            return try press(c, key, hold: (input["duration"] as? NSNumber)?.doubleValue ?? 0)
         case "type_text":
             let c = try context(input)
             Indicator.cursor(attr(c.appEl, kAXFocusedUIElementAttribute).flatMap { try? center($0 as! AXUIElement) })
