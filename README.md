@@ -136,9 +136,32 @@ The tool names and shapes follow the Codex Computer Use plugin, so agents and pr
 | `select_text` | Selects text in a text element, or places the cursor before or after it |
 | `scroll` | Scrolls an element, a point or the window by pages |
 | `drag` | Drags from one point to another |
-| `press_key` | Keys and combinations in xdotool syntax (`Return`, `super+c`, `shift+Tab`, `KP_0`), following the current keyboard layout |
+| `press_key` | Keys and combinations in xdotool syntax (`Return`, `super+c`, `shift+Tab`, `KP_0`), following the current keyboard layout. With `steps`, a key script for holds and chords ([below](#key-scripts)) |
 | `type_text` | Types text one character at a time |
 | `paste` | Inserts plain text, Markdown or HTML at the cursor |
+
+### Key scripts
+
+`press_key` with `steps` instead of `key` runs a list of xdotool words in one call, for held keys and chords:
+
+```json
+{"app": "TextEdit", "steps": ["keydown shift", "key a", "sleep 0.3", "key b", "keyup shift"]}
+```
+
+- `keydown KEY` and `keyup KEY` hold and release one key (modifiers included); `key KEY` presses and releases a key or combination; `sleep SECONDS` waits.
+- Every event carries the modifiers held at that point, and modifier keys go out as their own events, as on a keyboard.
+- Keys still down when the script ends, or when a step fails, are released before the call returns. The answer names them.
+- At most 100 steps and 10 s in all.
+- `foreground: true` brings the app forward for the script, then your app comes back, for apps that drop keys in the background. The script stops, releasing its keys, if another app comes to the front meanwhile.
+- `auto_repeat: true` also sends the system's key repeats (its delay and rate) for the last key held. Repeats only count when the key is down in the system's own state, so this posts the whole script as hardware events with the app in front, again stopping if another app comes forward. Keys you type at the Mac meanwhile mix in.
+
+Which path reached what, on mbp-m1 (macOS 27, 16 Dec 2026):
+
+| | Background (default) | `foreground` | `auto_repeat` |
+|---|---|---|---|
+| AppKit test view (logs keyDown, keyUp, flagsChanged) | yes: holds, Shift across two letters, keys released at the end | yes | yes: about 11 repeats a second after 0.5 s, marked as repeats, with Shift |
+| not8 (JUCE window with a web view editor) | no: the key reaches the window but not the page | yes: Shift+G, Shift+B make a chord; a held letter takes Up before it's entered | yes: held Right moves the caret many steps, one step without it; a held letter is entered once, as not8 ignores repeats on letters |
+| Stopped partway (the app hid itself mid-script) | — | Released e and Shift, sent to the app | Released e and Shift; Shift's release went to the app then in front, and nothing stayed down in the system's state |
 
 What the agent reads (illustrative):
 
@@ -203,7 +226,7 @@ Building your own agent system? Run the binary from your app with `mac-computer-
 ## Limitations
 
 - **macOS only.** Each server process runs one action at a time. Two MCP clients start two servers, which could act on the same app at the same moment.
-- **A few actions bring the app forward for a moment**, then put your app back in front: ⌘ shortcuts that act on text (copy, cut, paste, select all, undo) and HTML pastes. AppKit only honours them in the active app.
+- **A few actions bring the app forward for a moment**, then put your app back in front: ⌘ shortcuts that act on text (copy, cut, paste, select all, undo), HTML pastes, and key scripts with `foreground` or `auto_repeat`. AppKit only honours them in the active app.
 - **Events go to a background process.** Most apps accept them; some (games, remote desktops, some Electron apps) ignore input when they are not frontmost.
 - **The responsibility trick relies on a private macOS function.** It is looked up at run time. If it ever disappears, the server keeps working, and the permissions go to the app that launched it.
 - Not affiliated with Apple, OpenAI or Anthropic.

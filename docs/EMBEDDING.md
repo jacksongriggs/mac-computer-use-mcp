@@ -58,7 +58,7 @@ Send one JSON object per line on stdin; one answer per line comes back on stdout
 | `select_text` | `app`, `element_index`, `text`, `prefix`?, `suffix`?, `selection_type`? | Confirmation sentence |
 | `scroll` | `app`, `direction`, `element_index` or `x`+`y`?, `pages`? | Confirmation sentence |
 | `drag` | `app`, `from_x`, `from_y`, `to_x`, `to_y` | Confirmation sentence |
-| `press_key` | `app`, `key`, `duration`? | Confirmation sentence |
+| `press_key` | `app`, `key` and `duration`?, or `steps` with `foreground`? and `auto_repeat`? | Confirmation sentence |
 | `type_text` | `app`, `text` | Confirmation sentence |
 | `paste` | `app`, `text`, `format` (`text`, `md`, `html`) | Confirmation sentence |
 

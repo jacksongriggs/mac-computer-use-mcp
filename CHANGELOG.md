@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (jhg fork)
+
+- Key scripts: `press_key` takes `steps` (`keydown shift`, `key a`, `sleep 0.3`, `keyup shift`) for held keys and chords in one call. Keys still down at the end, or when a step fails, are released. Up to 100 steps and 10 s.
+- `foreground` brings the app forward for a key script; `auto_repeat` also sends key repeats, posted as hardware events with the app in front.
+- Fix: an action that brings the app forward now brings your app back even when it fails.
+
 ## 0.1.2 (2026-10-15)
 
 - Redesigned agent cursor, closer to Codex's: a rounded arrowhead without a tail (light grey, white edge) on a soft dark halo, readable on any background.
