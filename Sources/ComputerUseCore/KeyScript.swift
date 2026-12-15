@@ -139,12 +139,50 @@ func runKeyScript(_ steps: [KeyStep], repeats: KeyRepeat? = nil, check: (Int) th
 }
 // ----- Real events -----
 let hidSource = CGEventSource(stateID: .hidSystemState)
+// Left-hand device bits (IOLLEvent.h) beside the generic masks, as a keyboard sends: some apps (JUCE, games) read them.
+private let DEVICE_BITS: [(CGEventFlags, UInt64)] = [(.maskShift, 0x02), (.maskControl, 0x01), (.maskAlternate, 0x20), (.maskCommand, 0x08)]
 func keyboardEvent(_ e: KeyEventSpec, hid: Bool) -> CGEvent? {
     let ev = CGEvent(keyboardEventSource: hid ? hidSource : source, virtualKey: e.code, keyDown: e.down)
     if e.modifier { ev?.type = .flagsChanged }
-    ev?.flags = e.flags
+    var raw = e.flags.rawValue
+    for (mask, bit) in DEVICE_BITS where e.flags.contains(mask) { raw |= bit }
+    ev?.flags = CGEventFlags(rawValue: raw)
     if e.isRepeat { ev?.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
     return ev
+}
+// Hardware events reach whatever the system routes them to, so a key script posted that way may not hold ⌘ or Ctrl:
+// those would reach system-wide shortcuts (Spotlight, lock screen, Force Quit) that no front-app check can see.
+func checkHardwareScript(_ script: [KeyStep]) throws {
+    for (i, step) in script.enumerated() {
+        let k: ScriptKey
+        switch step { case .down(let key), .tap(let key): k = key; default: continue }
+        if !k.flags.union(k.modifier).intersection([.maskCommand, .maskControl]).isEmpty {
+            throw Failure("Step \(i + 1): auto_repeat scripts can't use ⌘ or Ctrl, which reach system-wide shortcuts as hardware events. Use foreground instead.")
+        }
+    }
+}
+// Keys down in the system's own state during a hardware script, released if the server is stopped by a signal
+// meanwhile, so the user's keyboard isn't left with Shift held.
+private let hidLock = NSLock()
+private var hidHeld: [CGKeyCode: Bool] = [:] // code → is a modifier
+private var signalSources: [DispatchSourceSignal] = []
+private func trackHardware(_ e: KeyEventSpec) {
+    hidLock.lock(); defer { hidLock.unlock() }
+    if signalSources.isEmpty {
+        for sig in [SIGINT, SIGTERM, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+            s.setEventHandler { releaseHardwareKeys(); signal(sig, SIG_DFL); raise(sig) }
+            s.resume()
+            signalSources.append(s)
+        }
+    }
+    if e.down { hidHeld[e.code] = e.modifier } else { hidHeld[e.code] = nil }
+}
+private func releaseHardwareKeys() {
+    hidLock.lock(); defer { hidLock.unlock() }
+    for (code, modifier) in hidHeld { keyboardEvent(KeyEventSpec(code: code, down: false, flags: [], modifier: modifier), hid: true)?.post(tap: .cghidEventTap) }
+    hidHeld = [:]
 }
 
 /// press_key with steps. In the background, events go to the app's process like other keys. `foreground` brings the
@@ -153,6 +191,7 @@ func keyboardEvent(_ e: KeyEventSpec, hid: Bool) -> CGEvent? {
 /// event as a hardware event (HID tap), only while the app is in front, and stops (releasing everything) if it isn't.
 func keyScript(_ c: Context, _ lines: [String], foreground: Bool, autoRepeat: Bool) throws -> String {
     let script = try parseKeyScript(lines)
+    if autoRepeat { try checkHardwareScript(script) }
     let pid = c.app.processIdentifier, name = c.app.localizedName ?? "The app", forward = foreground || autoRepeat
     func run() throws -> [String] {
         try runKeyScript(script, repeats: autoRepeat ? .system : nil,
@@ -163,7 +202,11 @@ func keyScript(_ c: Context, _ lines: [String], foreground: Bool, autoRepeat: Bo
             },
             emit: { e in
                 guard let ev = keyboardEvent(e, hid: autoRepeat) else { throw Failure("Could not create a key event.") }
-                if autoRepeat { ev.post(tap: .cghidEventTap) } else { post(ev, c) }
+                guard autoRepeat else { post(ev, c); return }
+                trackHardware(e)
+                ev.post(tap: .cghidEventTap)
+                // Checked again after a key-down: if another app came forward between the check and the post, stop now.
+                if e.down && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { throw Failure("\(name) is not in front.") }
             },
             sleep: { usleep(useconds_t($0 * 1_000_000)) })
     }

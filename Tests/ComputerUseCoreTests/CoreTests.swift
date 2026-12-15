@@ -125,6 +125,26 @@ final class KeyScriptTests: XCTestCase {
         XCTAssertEqual(summary(events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"])
         XCTAssertEqual(released, ["Left", "Tab", "shift"])
     }
+    func testKeyRequests() throws {
+        XCTAssertEqual(try keyRequest(["key": "Return", "steps": NSNull(), "foreground": NSNull()]), .key("Return", hold: 0), "null is absent")
+        XCTAssertEqual(try keyRequest(["key": "a", "duration": 1.5]), .key("a", hold: 1.5))
+        XCTAssertEqual(try keyRequest(["key": NSNull(), "steps": ["key a"], "auto_repeat": true]), .script(["key a"], foreground: false, autoRepeat: true))
+        XCTAssertThrowsError(try keyRequest(["key": "a", "steps": ["key a"]]))
+        XCTAssertThrowsError(try keyRequest(["steps": ["key a"], "duration": 1]))
+        XCTAssertThrowsError(try keyRequest(["key": "a", "foreground": true]))
+        XCTAssertThrowsError(try keyRequest([:]))
+    }
+    func testHardwareScriptsRefuseCommandAndControl() throws {
+        XCTAssertNoThrow(try checkHardwareScript(try parseKeyScript(["keydown shift", "keydown Tab", "sleep 1", "keyup Tab", "keyup shift"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["key super+space"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["keydown cmd", "key Tab", "keyup cmd"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["keydown ctrl", "keyup ctrl"])))
+    }
+    func testDeviceBitsFollowModifiers() {
+        let e = keyboardEvent(KeyEventSpec(code: 48, down: true, flags: [.maskShift, .maskCommand], modifier: false), hid: false)!
+        XCTAssertEqual(e.flags.rawValue & 0xFF, 0x0A)
+        XCTAssertTrue(e.flags.contains([.maskShift, .maskCommand]))
+    }
     func testAutoRepeatWhileHeld() throws {
         // Delay 0.5, interval 0.1: a key held 0.8 s repeats at 0.5, 0.6, 0.7, 0.8; modifiers never repeat.
         let r = try run(["keydown shift", "keydown Tab", "sleep 0.8", "keyup Tab", "keyup shift"], repeats: KeyRepeat(delay: 0.5, interval: 0.1))
