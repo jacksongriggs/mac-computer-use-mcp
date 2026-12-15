@@ -96,7 +96,7 @@ public enum ToolCatalog {
             "steps": array(string("keydown KEY, keyup KEY, key KEY (press and release, combinations allowed) or sleep SECONDS", min: 1, max: 70),
                            "Key script instead of key: up to \(KEY_SCRIPT_MAX_STEPS) steps and \(Int(KEY_SCRIPT_MAX_SECONDS)) s in all", min: 1, max: KEY_SCRIPT_MAX_STEPS),
             "foreground": ["type": "boolean", "description": "With steps: bring the app forward for the script, for apps that drop keys in the background. Your app comes back afterwards"],
-            "auto_repeat": ["type": "boolean", "description": "With steps: also send the system's key repeats while a key is held. Brings the app forward and posts the script as hardware events, stopping if another app comes to the front"]
+            "auto_repeat": ["type": "boolean", "description": "With steps: also send the system's key repeats while a key is held. Brings the app forward and posts the script as hardware events, stopping if another app comes to the front. No ⌘ or Ctrl in these scripts"]
         ], title: "Press key"),
         tool("type_text", "Type text into the focused element, one key event per character. Line breaks press Return, which sends many chat messages and forms: use paste for multi-line text.", [
             "text": string("Text to type", min: 1, max: 20_000)

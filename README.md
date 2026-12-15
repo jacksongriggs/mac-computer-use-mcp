@@ -151,9 +151,9 @@ The tool names and shapes follow the Codex Computer Use plugin, so agents and pr
 - `keydown KEY` and `keyup KEY` hold and release one key (modifiers included); `key KEY` presses and releases a key or combination; `sleep SECONDS` waits.
 - Every event carries the modifiers held at that point, and modifier keys go out as their own events, as on a keyboard.
 - Keys still down when the script ends, or when a step fails, are released before the call returns. The answer names them.
-- At most 100 steps and 10 s in all.
+- At most 100 steps and 10 s of keys and sleeps (bringing an app forward adds up to 2 s).
 - `foreground: true` brings the app forward for the script, then your app comes back, for apps that drop keys in the background. The script stops, releasing its keys, if another app comes to the front meanwhile.
-- `auto_repeat: true` also sends the system's key repeats (its delay and rate) for the last key held. Repeats only count when the key is down in the system's own state, so this posts the whole script as hardware events with the app in front, again stopping if another app comes forward. Keys you type at the Mac meanwhile mix in.
+- `auto_repeat: true` also sends the system's key repeats (its delay and rate) for the last key held. Repeats only count when the key is down in the system's own state, so this posts the whole script as hardware events with the app in front, again stopping if another app comes forward. Keys you type at the Mac meanwhile mix in. These scripts can't use ⌘ or Ctrl, which would reach system-wide shortcuts, and if the server is stopped mid-script (SIGINT, SIGTERM, SIGHUP) it releases their keys first.
 
 Which path reached what, on mbp-m1 (macOS 27, 16 Dec 2026):
 
@@ -162,6 +162,8 @@ Which path reached what, on mbp-m1 (macOS 27, 16 Dec 2026):
 | AppKit test view (logs keyDown, keyUp, flagsChanged) | yes: holds, Shift across two letters, keys released at the end | yes | yes: about 11 repeats a second after 0.5 s, marked as repeats, with Shift |
 | not8 (JUCE window with a web view editor) | no: the key reaches the window but not the page | yes: Shift+G, Shift+B make a chord; a held letter takes Up before it's entered | yes: held Right moves the caret many steps, one step without it; a held letter is entered once, as not8 ignores repeats on letters |
 | Stopped partway (the app hid itself mid-script) | — | Released e and Shift, sent to the app | Released e and Shift; Shift's release went to the app then in front, and nothing stayed down in the system's state |
+| Server stopped by SIGTERM mid-hold | — | — | Released E and Shift at once; the system's state (read in the test app) showed both down, then both up |
+| ⌘ in the script (`key super+space`) | — | — | Refused before any key was sent |
 
 What the agent reads (illustrative):
 
