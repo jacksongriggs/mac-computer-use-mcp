@@ -118,6 +118,13 @@ final class KeyScriptTests: XCTestCase {
             emit: { e in events.append(e); if events.count == 3 { throw Failure("Post failed.") } }, sleep: { _ in }))
         XCTAssertEqual(summary(events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"])
     }
+    func testAFailedReleaseStillReleasesTheOthers() throws {
+        var events: [KeyEventSpec] = []
+        let released = try runKeyScript(try parseKeyScript(["keydown shift", "keydown Tab", "keydown Left"]),
+            emit: { e in events.append(e); if !e.down && e.code == 123 { throw Failure("Post failed.") } }, sleep: { _ in })
+        XCTAssertEqual(summary(events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"])
+        XCTAssertEqual(released, ["Left", "Tab", "shift"])
+    }
     func testAutoRepeatWhileHeld() throws {
         // Delay 0.5, interval 0.1: a key held 0.8 s repeats at 0.5, 0.6, 0.7, 0.8; modifiers never repeat.
         let r = try run(["keydown shift", "keydown Tab", "sleep 0.8", "keyup Tab", "keyup shift"], repeats: KeyRepeat(delay: 0.5, interval: 0.1))
