@@ -219,7 +219,9 @@ func withFocus(_ c: Context, _ body: () throws -> Void) rethrows {
     c.app.activate(options: [])
     wait(1.5) { NSWorkspace.shared.frontmostApplication?.processIdentifier == c.app.processIdentifier }
     Thread.sleep(forTimeInterval: 0.15)
+    defer { // also when the body fails, such as a key script stopped partway
+        Thread.sleep(forTimeInterval: 0.25)
+        if let previous, previous.processIdentifier != getpid() { previous.activate(options: []) }
+    }
     try body()
-    Thread.sleep(forTimeInterval: 0.25)
-    if let previous, previous.processIdentifier != getpid() { previous.activate(options: []) }
 }

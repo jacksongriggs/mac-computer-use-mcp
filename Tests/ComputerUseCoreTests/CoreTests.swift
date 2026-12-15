@@ -42,6 +42,124 @@ final class KeyTests: XCTestCase {
     }
 }
 
+final class KeyScriptTests: XCTestCase {
+    // Runs a script with a recording sink and a virtual clock instead of real events and sleeps.
+    struct Run { var events: [KeyEventSpec] = []; var slept = 0.0; var released: [String] = [] }
+    func run(_ steps: [String], repeats: KeyRepeat? = nil, failAt: Int? = nil, failOnEvent: Int? = nil) throws -> Run {
+        var r = Run()
+        let script = try parseKeyScript(steps)
+        r.released = try runKeyScript(script, repeats: repeats,
+            check: { step in if step == failAt { throw Failure("The app is no longer in front.") } },
+            emit: { e in
+                if let n = failOnEvent, r.events.count == n { r.events.append(e); throw Failure("Post failed.") }
+                r.events.append(e)
+            },
+            sleep: { r.slept += $0 })
+        return r
+    }
+    func summary(_ events: [KeyEventSpec]) -> [String] {
+        events.map { "\($0.down ? "down" : "up") \($0.code) \($0.flags.rawValue & 0xFF0000)\($0.isRepeat ? " repeat" : "")\($0.modifier ? " mod" : "")" }
+    }
+    let shift = CGEventFlags.maskShift.rawValue, ctrl = CGEventFlags.maskControl.rawValue
+
+    func testParsesXdotoolWords() throws {
+        let s = try parseKeyScript(["keydown shift", "sleep 0.3", "key Tab", "keyup shift", "key super+Return"])
+        XCTAssertEqual(s.count, 5)
+        XCTAssertEqual(s[1], .sleep(0.3))
+        guard case .down(let k) = s[0] else { return XCTFail() }
+        XCTAssertEqual(k.code, 56)
+        XCTAssertEqual(k.modifier, .maskShift)
+        guard case .tap(let r) = s[4] else { return XCTFail() }
+        XCTAssertEqual(r.code, 36)
+        XCTAssertEqual(r.flags, .maskCommand)
+    }
+    func testRejectsBadScripts() {
+        XCTAssertThrowsError(try parseKeyScript([]), "empty")
+        XCTAssertThrowsError(try parseKeyScript(["hold shift"]), "unknown word")
+        XCTAssertThrowsError(try parseKeyScript(["keyup shift"]), "up before down")
+        XCTAssertThrowsError(try parseKeyScript(["keydown Tab", "keydown Tab"]), "down twice")
+        XCTAssertThrowsError(try parseKeyScript(["keydown shift+Tab"]), "keydown takes one key")
+        XCTAssertThrowsError(try parseKeyScript(["sleep -1"]))
+        XCTAssertThrowsError(try parseKeyScript(["sleep abc"]))
+        XCTAssertThrowsError(try parseKeyScript(["sleep 6", "sleep 4.5"]), "over the time cap")
+        XCTAssertThrowsError(try parseKeyScript(Array(repeating: "key Tab", count: KEY_SCRIPT_MAX_STEPS + 1)), "too many steps")
+        XCTAssertNoThrow(try parseKeyScript(["sleep 6", "sleep 4"]))
+        do { _ = try parseKeyScript(["key Tab", "keyup Tab"]) } catch let f as Failure {
+            XCTAssertTrue(f.message.hasPrefix("Step 2"), f.message)
+        } catch { XCTFail() }
+    }
+    func testModifierFlagsFollowHeldKeys() throws {
+        // Shift held across two keys: flagsChanged for Shift, both keys carry Shift, the release drops it.
+        let r = try run(["keydown shift", "key Tab", "keydown ctrl", "key Left", "keyup ctrl", "keyup shift"])
+        XCTAssertEqual(summary(r.events), [
+            "down 56 \(shift) mod", "down 48 \(shift)", "up 48 \(shift)",
+            "down 59 \(shift | ctrl) mod", "down 123 \(shift | ctrl)", "up 123 \(shift | ctrl)",
+            "up 59 \(shift) mod", "up 56 0 mod"])
+        XCTAssertEqual(r.released, [])
+    }
+    func testKeysStillDownAreReleasedAtTheEnd() throws {
+        let r = try run(["keydown shift", "keydown Tab", "sleep 0.5"])
+        XCTAssertEqual(summary(r.events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"], "released in reverse order")
+        XCTAssertEqual(r.released, ["Tab", "shift"])
+    }
+    func testFailurePartwayReleasesEverything() {
+        var events: [KeyEventSpec] = []
+        XCTAssertThrowsError(try runKeyScript(try parseKeyScript(["keydown shift", "keydown Tab", "sleep 0.2", "keyup Tab", "keyup shift"]),
+            check: { if $0 == 4 { throw Failure("The app is no longer in front.") } }, emit: { events.append($0) }, sleep: { _ in })) { error in
+            let message = (error as? Failure)?.message ?? ""
+            XCTAssertTrue(message.contains("step 4"), message)
+            XCTAssertTrue(message.contains("Released Tab, shift"), message)
+        }
+        XCTAssertEqual(summary(events), ["down 56 \(shift) mod", "down 48 \(shift)", "up 48 \(shift)", "up 56 0 mod"])
+    }
+    func testAFailedPostStillReleasesTheRest() {
+        var events: [KeyEventSpec] = []
+        XCTAssertThrowsError(try runKeyScript(try parseKeyScript(["keydown shift", "keydown Tab", "key Left"]),
+            emit: { e in events.append(e); if events.count == 3 { throw Failure("Post failed.") } }, sleep: { _ in }))
+        XCTAssertEqual(summary(events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"])
+    }
+    func testAFailedReleaseStillReleasesTheOthers() throws {
+        var events: [KeyEventSpec] = []
+        let released = try runKeyScript(try parseKeyScript(["keydown shift", "keydown Tab", "keydown Left"]),
+            emit: { e in events.append(e); if !e.down && e.code == 123 { throw Failure("Post failed.") } }, sleep: { _ in })
+        XCTAssertEqual(summary(events.suffix(2)), ["up 48 \(shift)", "up 56 0 mod"])
+        XCTAssertEqual(released, ["Left", "Tab", "shift"])
+    }
+    func testKeyRequests() throws {
+        XCTAssertEqual(try keyRequest(["key": "Return", "steps": NSNull(), "foreground": NSNull()]), .key("Return", hold: 0), "null is absent")
+        XCTAssertEqual(try keyRequest(["key": "a", "duration": 1.5]), .key("a", hold: 1.5))
+        XCTAssertEqual(try keyRequest(["key": NSNull(), "steps": ["key a"], "auto_repeat": true]), .script(["key a"], foreground: false, autoRepeat: true))
+        XCTAssertThrowsError(try keyRequest(["key": "a", "steps": ["key a"]]))
+        XCTAssertThrowsError(try keyRequest(["steps": ["key a"], "duration": 1]))
+        XCTAssertThrowsError(try keyRequest(["key": "a", "foreground": true]))
+        XCTAssertThrowsError(try keyRequest([:]))
+    }
+    func testHardwareScriptsRefuseCommandAndControl() throws {
+        XCTAssertNoThrow(try checkHardwareScript(try parseKeyScript(["keydown shift", "keydown Tab", "sleep 1", "keyup Tab", "keyup shift"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["key super+space"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["keydown cmd", "key Tab", "keyup cmd"])))
+        XCTAssertThrowsError(try checkHardwareScript(try parseKeyScript(["keydown ctrl", "keyup ctrl"])))
+    }
+    func testDeviceBitsFollowModifiers() {
+        let e = keyboardEvent(KeyEventSpec(code: 48, down: true, flags: [.maskShift, .maskCommand], modifier: false), hid: false)!
+        XCTAssertEqual(e.flags.rawValue & 0xFF, 0x0A)
+        XCTAssertTrue(e.flags.contains([.maskShift, .maskCommand]))
+    }
+    func testAutoRepeatWhileHeld() throws {
+        // Delay 0.5, interval 0.1: a key held 0.8 s repeats at 0.5, 0.6, 0.7, 0.8; modifiers never repeat.
+        let r = try run(["keydown shift", "keydown Tab", "sleep 0.8", "keyup Tab", "keyup shift"], repeats: KeyRepeat(delay: 0.5, interval: 0.1))
+        XCTAssertEqual(r.events.filter(\.isRepeat).count, 4)
+        XCTAssertTrue(r.events.filter(\.isRepeat).allSatisfy { $0.code == 48 && $0.down && $0.flags == .maskShift })
+        XCTAssertEqual(r.slept, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(try run(["keydown Tab", "sleep 0.8", "keyup Tab"]).events.filter(\.isRepeat).count, 0, "off unless asked")
+    }
+    func testRepeatFollowsTheLastKeyDown() throws {
+        // Like a keyboard: B down while A is held repeats B; releasing B stops repeats (A does not resume).
+        let r = try run(["keydown Tab", "sleep 0.6", "keydown Left", "sleep 0.6", "keyup Left", "sleep 0.6", "keyup Tab"], repeats: KeyRepeat(delay: 0.5, interval: 0.1))
+        XCTAssertEqual(summary(r.events.filter(\.isRepeat)), ["down 48 0 repeat", "down 48 0 repeat", "down 123 0 repeat", "down 123 0 repeat"])
+    }
+}
+
 final class PolicyTests: XCTestCase {
     var folder: URL!
     override func setUp() { folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
@@ -125,6 +243,11 @@ final class ToolCatalogTests: XCTestCase {
         let state = ToolCatalog.schema(of: "get_app_state")!
         XCTAssertNil(ToolCatalog.validate(["app": "Notes", "disableDiff": true], against: state))
         XCTAssertNotNil(ToolCatalog.validate(["app": "Notes", "disableDiff": 1], against: state))
+        let press = ToolCatalog.schema(of: "press_key")!
+        XCTAssertNil(ToolCatalog.validate(["app": "Notes", "steps": ["keydown shift", "key a", "keyup shift"], "auto_repeat": true], against: press))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Notes", "steps": "key a"], against: press), "steps is a list")
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Notes", "steps": ["key a", 3]], against: press), "of strings")
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Notes", "steps": Array(repeating: "key a", count: 101)], against: press), "100 steps at most")
     }
 }
 

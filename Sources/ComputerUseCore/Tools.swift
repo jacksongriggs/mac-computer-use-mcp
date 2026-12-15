@@ -30,6 +30,11 @@ private func number(_ description: String, min: Double? = nil, max: Double? = ni
     if let max { s["maximum"] = exact(max) }
     return s
 }
+private func array(_ items: [String: Any], _ description: String, min: Int = 0, max: Int) -> [String: Any] {
+    var s: [String: Any] = ["type": "array", "description": description, "items": items, "maxItems": max]
+    if min > 0 { s["minItems"] = min }
+    return s
+}
 private let APP = string("App name, full .app path, or bundle identifier (from list_apps when the name is ambiguous)", min: 1, max: 500)
 private let INDEX = number("Element index from the latest get_app_state", min: 0, max: 1_000_000, integer: true)
 private func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = [], readOnly: Bool = false, title: String) -> [String: Any] {
@@ -86,9 +91,13 @@ public enum ToolCatalog {
         tool("drag", "Drag with the left button from one point to another, in screenshot pixels.", [
             "from_x": number("Start X"), "from_y": number("Start Y"), "to_x": number("End X"), "to_y": number("End Y")
         ], required: ["from_x", "from_y", "to_x", "to_y"], title: "Drag"),
-        tool("press_key", "Press a key or a combination, sent to this app only (system-wide shortcuts are out of reach). xdotool names: \"Return\", \"Tab\", \"Escape\", \"Up\", \"F5\", \"KP_0\", \"super+c\" (super = ⌘), \"shift+Tab\". Letters follow the current keyboard layout. ⌘ shortcuts on text (copy, cut, paste, select all, undo) bring the app forward for a moment.", [
-            "key": string("Key or combination", min: 1, max: 60), "duration": number("Seconds to hold the key", min: 0, max: 10)
-        ], required: ["key"], title: "Press key"),
+        tool("press_key", "Press a key or a combination, sent to this app only (system-wide shortcuts are out of reach). xdotool names: \"Return\", \"Tab\", \"Escape\", \"Up\", \"F5\", \"KP_0\", \"super+c\" (super = ⌘), \"shift+Tab\". Letters follow the current keyboard layout. ⌘ shortcuts on text (copy, cut, paste, select all, undo) bring the app forward for a moment. For holds and chords, give steps instead of key: a key script run in one call, such as [\"keydown shift\", \"key a\", \"sleep 0.3\", \"key b\", \"keyup shift\"]. Keys still down when it ends or fails are released.", [
+            "key": string("Key or combination", min: 1, max: 60), "duration": number("Seconds to hold the key", min: 0, max: 10),
+            "steps": array(string("keydown KEY, keyup KEY, key KEY (press and release, combinations allowed) or sleep SECONDS", min: 1, max: 70),
+                           "Key script instead of key: up to \(KEY_SCRIPT_MAX_STEPS) steps and \(Int(KEY_SCRIPT_MAX_SECONDS)) s in all", min: 1, max: KEY_SCRIPT_MAX_STEPS),
+            "foreground": ["type": "boolean", "description": "With steps: bring the app forward for the script, for apps that drop keys in the background. Your app comes back afterwards"],
+            "auto_repeat": ["type": "boolean", "description": "With steps: also send the system's key repeats while a key is held. Brings the app forward and posts the script as hardware events, stopping if another app comes to the front. No ⌘ or Ctrl in these scripts"]
+        ], title: "Press key"),
         tool("type_text", "Type text into the focused element, one key event per character. Line breaks press Return, which sends many chat messages and forms: use paste for multi-line text.", [
             "text": string("Text to type", min: 1, max: 20_000)
         ], required: ["text"], title: "Type text"),
@@ -110,12 +119,24 @@ public enum ToolCatalog {
         for (key, value) in arguments {
             // Unknown arguments are ignored, as most MCP servers do.
             guard let rule = properties[key], !(value is NSNull) else { continue }
+            if let problem = check(value, rule, key) { return problem }
+        }
+        return nil
+    }
+    private static func check(_ value: Any, _ rule: [String: Any], _ key: String) -> String? {
             switch rule["type"] as? String {
             case "string":
                 guard let s = value as? String else { return "'\(key)' must be a string." }
                 if let min = rule["minLength"] as? Int, s.count < min { return "'\(key)' is too short." }
                 if let max = rule["maxLength"] as? Int, s.count > max { return "'\(key)' is too long (\(max) characters at most)." }
                 if let values = rule["enum"] as? [String], !values.contains(s) { return "'\(key)' must be one of: \(values.joined(separator: ", "))." }
+            case "array":
+                guard let a = value as? [Any] else { return "'\(key)' must be a list." }
+                if let min = rule["minItems"] as? Int, a.count < min { return "'\(key)' needs at least \(min) item\(min == 1 ? "" : "s")." }
+                if let max = rule["maxItems"] as? Int, a.count > max { return "'\(key)' has \(max) items at most." }
+                if let items = rule["items"] as? [String: Any] {
+                    for (i, item) in a.enumerated() { if let problem = check(item, items, "\(key)[\(i)]") { return problem } }
+                }
             case "number", "integer":
                 guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return "'\(key)' must be a number." }
                 if rule["type"] as? String == "integer", n.doubleValue.rounded() != n.doubleValue { return "'\(key)' must be a whole number." }
@@ -125,8 +146,7 @@ public enum ToolCatalog {
                 guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return "'\(key)' must be true or false." }
             default: break
             }
-        }
-        return nil
+            return nil
     }
 }
 private extension Double { var clean: String { rounded() == self ? String(Int(self)) : String(self) } }

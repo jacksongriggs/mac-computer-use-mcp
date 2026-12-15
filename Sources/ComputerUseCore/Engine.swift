@@ -33,7 +33,10 @@ public enum Engine {
         case "press_key":
             let c = try context(input)
             Indicator.cursor(nil)
-            return try press(c, (input["key"] as? String ?? "").trimmingCharacters(in: .whitespaces), hold: (input["duration"] as? NSNumber)?.doubleValue ?? 0)
+            switch try keyRequest(input) {
+            case .key(let key, let hold): return try press(c, key, hold: hold)
+            case .script(let lines, let foreground, let autoRepeat): return try keyScript(c, lines, foreground: foreground, autoRepeat: autoRepeat)
+            }
         case "type_text":
             let c = try context(input)
             Indicator.cursor(attr(c.appEl, kAXFocusedUIElementAttribute).flatMap { try? center($0 as! AXUIElement) })
@@ -42,6 +45,22 @@ public enum Engine {
         default: throw Failure("Unknown operation '\(op)'.")
         }
     }
+}
+
+// press_key's arguments: one key (held for duration), or a key script. null counts as absent, as some clients send it.
+enum KeyRequest: Equatable { case key(String, hold: Double), script([String], foreground: Bool, autoRepeat: Bool) }
+func keyRequest(_ input: [String: Any]) throws -> KeyRequest {
+    let given = input.filter { !($0.value is NSNull) }
+    let foreground = given["foreground"] as? Bool ?? false, autoRepeat = given["auto_repeat"] as? Bool ?? false
+    let key = (given["key"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    if let steps = given["steps"] {
+        guard key.isEmpty, given["duration"] == nil else { throw Failure("Give key (with duration) or steps, not both: hold a key in steps with sleep.") }
+        guard let lines = steps as? [Any], case let strings = lines.compactMap({ $0 as? String }), strings.count == lines.count else { throw Failure("steps must be a list of strings such as \"keydown shift\".") }
+        return .script(strings, foreground: foreground, autoRepeat: autoRepeat)
+    }
+    guard !key.isEmpty else { throw Failure("Give key, or steps for a key script.") }
+    guard !foreground && !autoRepeat else { throw Failure("foreground and auto_repeat apply to steps: write the key as a script, such as [\"keydown \(key)\", \"sleep 1\", \"keyup \(key)\"].") }
+    return .key(key, hold: (given["duration"] as? NSNumber)?.doubleValue ?? 0)
 }
 
 // ----- Targets of actions -----
