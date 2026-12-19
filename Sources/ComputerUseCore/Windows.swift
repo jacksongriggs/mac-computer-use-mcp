@@ -6,6 +6,7 @@ import ApplicationServices
 
 struct WindowInfo: Equatable {
     var role: String            // AXWindow, AXSheet or AXDialog
+    var subrole: String?        // an AXWindow can be a dialog by subrole (Dorico's Save prompt)
     var title = ""
     var modal = false
     var minimized = false
@@ -15,6 +16,8 @@ struct WindowInfo: Equatable {
     /// For a sheet, the index of the window it hangs from.
     var parent: Int?
 }
+
+func windowKind(_ w: WindowInfo) -> String { roleName(w.role, w.subrole) }
 
 /// The window to read: the one asked for by its number, else a modal dialog or sheet, else the focused, main or first window.
 /// `reason` says why when it is not the focused one.
@@ -28,7 +31,7 @@ func chooseWindow(_ windows: [WindowInfo], requested: Int?) throws -> (index: In
     // A sheet of the focused window first, then any other open modal one.
     let modal = windows.indices.filter { windows[$0].modal && !windows[$0].minimized }
     if let pick = modal.first(where: { windows[$0].parent == focused }) ?? modal.first(where: { $0 == focused }) ?? modal.first, pick != focused {
-        return (pick, "Showing the modal \(roleName(windows[pick].role, nil)) \(pick), which blocks the window in focus (\(focused)).")
+        return (pick, "Showing the modal \(windowKind(windows[pick])) \(pick), which blocks the window in focus (\(focused)).")
     }
     return (focused, nil)
 }
@@ -53,7 +56,7 @@ func windowListing(_ windows: [WindowInfo], chosen: Int) -> String? {
         if w.minimized { notes.append("minimized") }
         if w.offscreen { notes.append("off-screen") }
         if let parent = w.parent { notes.append("sheet of \(parent)") }
-        return "\(i) \(roleName(w.role, nil)) \"\(w.title)\"" + (notes.isEmpty ? "" : " (\(notes.joined(separator: ", ")))")
+        return "\(i) \(windowKind(w)) \"\(w.title)\"" + (notes.isEmpty ? "" : " (\(notes.joined(separator: ", ")))")
     }
     return "Windows (pass window: N to get_app_state to read another):\n" + lines.joined(separator: "\n")
 }
@@ -88,7 +91,7 @@ func collectWindows(_ appEl: AXUIElement) -> AppWindows {
     func add(_ el: AXUIElement, parent: Int?) {
         let role = str(el, kAXRoleAttribute) ?? "AXWindow"
         let f = frame(el)
-        out.infos.append(WindowInfo(role: role, title: (str(el, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+        out.infos.append(WindowInfo(role: role, subrole: str(el, kAXSubroleAttribute), title: (str(el, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                                     modal: role == "AXSheet" || bool(el, "AXModal") == true,
                                     minimized: bool(el, kAXMinimizedAttribute) == true,
                                     offscreen: f.map { isOffscreen($0, screens: screens) } ?? false,

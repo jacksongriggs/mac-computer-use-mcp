@@ -426,6 +426,11 @@ final class WindowTests: XCTestCase {
             2 window "Parts" (blocked by modal 1, minimized, off-screen)
             """)
     }
+    func testDialogBySubroleIsNamedADialog() {
+        // Dorico's Save prompt is an AXWindow whose subrole says dialog.
+        let prompt = WindowInfo(role: "AXWindow", subrole: "AXDialog", title: "", modal: true)
+        XCTAssertTrue(windowListing([score, prompt], chosen: 1)!.contains("1 dialog \"\" (shown, modal)"))
+    }
     func testOffscreen() {
         let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800), CGRect(x: 1000, y: 0, width: 500, height: 800)]
         XCTAssertFalse(isOffscreen(CGRect(x: 900, y: 100, width: 300, height: 300), screens: screens), "across two screens")

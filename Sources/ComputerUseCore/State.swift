@@ -172,7 +172,7 @@ func appState(_ query: String, disableDiff: Bool, window requested: Int? = nil) 
     }
     session.lines = lines
     if let reason = choice?.reason { text += "\n" + reason }
-    if let by = blockingWindow(windows.infos, chosen) { text += "\nThis window is blocked by the modal \(roleName(windows.infos[by].role, nil)) \(by): its controls are disabled until that is answered (window: \(by))." }
+    if let by = blockingWindow(windows.infos, chosen) { text += "\nThis window is blocked by the modal \(windowKind(windows.infos[by])) \(by): its controls are disabled until that is answered (window: \(by))." }
     if let listing = windowListing(windows.infos, chosen: chosen) { text += "\n" + listing }
     if tree.truncated > 0 { text += "\n(\(tree.truncated) more elements not listed: scroll, or read the screenshot.)" }
     if let focused = attr(appEl, kAXFocusedUIElementAttribute).map({ $0 as! AXUIElement }) {
