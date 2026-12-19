@@ -34,7 +34,7 @@ func pillImage(_ size: NSSize, symbolSize: CGFloat) -> NSImage {
 }
 
 // Transparent panel that never takes focus nor the mouse.
-func overlayPanel(_ size: NSSize) -> NSPanel {
+@MainActor func overlayPanel(_ size: NSSize) -> NSPanel {
     let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     panel.isOpaque = false
     panel.backgroundColor = .clear
@@ -46,13 +46,15 @@ func overlayPanel(_ size: NSSize) -> NSPanel {
     return panel
 }
 
-public final class Indicator {
+@MainActor public final class Indicator {
     /// Off with --no-indicator: nothing is drawn and actions do not wait for the cursor's glide.
-    public static var isEnabled = true
+    public nonisolated static var isEnabled: Bool { get { enabledFlag.get } set { enabledFlag.set(newValue) } }
+    private nonisolated static let enabledFlag = Locked(true)
     /// Who is acting, for the menu bar tooltip ("Claude Code is using Notes"); set from the MCP client's name.
-    public static var agentName = "An AI agent"
+    public nonisolated static var agentName: String { get { agentNameValue.get } set { agentNameValue.set(newValue) } }
+    private nonisolated static let agentNameValue = Locked("An AI agent")
 
-    static let shared = Indicator()
+    @MainActor static let shared = Indicator()
     private var panel: NSPanel?
     private var statusItem: NSStatusItem?
     private var windowID: CGWindowID = 0
@@ -66,7 +68,7 @@ public final class Indicator {
     private var cursorVisible = false
 
     // Worker thread: the traffic lights are read through accessibility, then the main thread shows the badge.
-    static func follow(_ app: NSRunningApplication, _ window: AXUIElement?, _ session: AppSession) {
+    nonisolated static func follow(_ app: NSRunningApplication, _ window: AXUIElement?, _ session: AppSession) {
         guard isEnabled else { return }
         var offset: CGPoint?
         let button = { (w: AXUIElement, name: String) -> CGRect? in
@@ -79,20 +81,20 @@ public final class Indicator {
         }
         let id = session.windowID ?? windowNumber(app.processIdentifier, session.windowFrame)
         let name = app.localizedName ?? "an app"
-        DispatchQueue.main.async { shared.show(id, offset, name) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { shared.show(id, offset, name) } }
     }
-    static func hide() { guard isEnabled else { return }; DispatchQueue.main.async { shared.hide() } }
+    nonisolated static func hide() { guard isEnabled else { return }; DispatchQueue.main.async { MainActor.assumeIsolated { shared.hide() } } }
 
     // Worker thread, before an action: the cursor glides to the target (screen points, top-left origin) and the action
     // waits for it, so the user sees where the agent acts. Without a target it only shows the agent is still active.
-    static func cursor(_ at: CGPoint?, click: Bool = false, wait: Bool = true) {
+    nonisolated static func cursor(_ at: CGPoint?, click: Bool = false, wait: Bool = true) {
         guard isEnabled else { return }
-        DispatchQueue.main.async { shared.moveCursor(at, click: click) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { shared.moveCursor(at, click: click) } }
         if at != nil && wait { Thread.sleep(forTimeInterval: CURSOR_GLIDE + (click ? 0.04 : 0)) }
     }
 
     // Without Screen Recording the window number comes from the window list: same app, closest frame.
-    private static func windowNumber(_ pid: pid_t, _ frame: CGRect?) -> CGWindowID? {
+    nonisolated private static func windowNumber(_ pid: pid_t, _ frame: CGRect?) -> CGWindowID? {
         guard let frame else { return nil }
         let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
@@ -120,7 +122,7 @@ public final class Indicator {
         statusItem?.button?.toolTip = "\(Indicator.agentName) is using \(appName)"
         let appearing = panel?.isVisible != true
         if panel == nil { panel = makePanel() }
-        if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() } }
+        if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } } }
         guard let panel, place() else { return }
         if appearing { fadeIn(panel) }
     }
@@ -209,7 +211,7 @@ public final class Indicator {
         cursorVisible = false
         sway(false)
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; cursor.animator().alphaValue = 0 }) { [weak self] in
-            if self?.cursorVisible == false { cursor.orderOut(nil) }
+            MainActor.assumeIsolated { if self?.cursorVisible == false { cursor.orderOut(nil) } }
         }
     }
 

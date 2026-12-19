@@ -14,7 +14,7 @@ public enum Responsibility {
     static let marker = "MAC_COMPUTER_USE_MCP_DISCLAIMED"
     private typealias SetDisclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
     private typealias ResponsibleFor = @convention(c) (pid_t) -> pid_t
-    private static let RTLD_DEFAULT = UnsafeMutableRawPointer(bitPattern: -2)
+    private static var RTLD_DEFAULT: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: -2) }
 
     /// Restarts this program as its own responsible process and exits with its status. Returns (to run normally) when
     /// already disclaimed, outside an app bundle, when MAC_COMPUTER_USE_MCP_NO_DISCLAIM is set, or when the system does not offer it.
@@ -40,7 +40,8 @@ public enum Responsibility {
         while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
         exit(status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f))
     }
-    static var child: pid_t = 0
+    // Written once before the signal handlers are installed, then only read.
+    nonisolated(unsafe) static var child: pid_t = 0
 
     /// The process macOS holds responsible for this one (itself after disclaimIfNeeded), nil when unknown.
     public static func responsiblePid() -> pid_t? {

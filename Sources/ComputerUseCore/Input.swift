@@ -7,7 +7,8 @@ import Carbon
 
 struct Context { let app: NSRunningApplication; let session: AppSession; let appEl: AXUIElement }
 
-let source = CGEventSource(stateID: .privateState)
+// CGEventSource is thread-safe and this is created once at load, never reassigned.
+nonisolated(unsafe) let source = CGEventSource(stateID: .privateState)
 // Private CoreGraphics call that sets a mouse event's point in window coordinates. AppKit apps hit-test a
 // postToPid click with it; without it the click lands nowhere (jhg fork: seen in TextEdit, MainStage, Dorico).
 private typealias SetWindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
@@ -40,7 +41,8 @@ private func isMouse(_ t: CGEventType) -> Bool {
 // activated" record (type 0x0d, subtype 1 at 0x8a, window id at 0x3c) to that app only, and "deactivated" after a left click.
 // MainStage ignores background clicks without it. WindowServer's front app is untouched. Private SkyLight calls: a
 // missing symbol skips the step. MCU_FOCUS_WITHOUT_RAISE=0 turns it off.
-private let skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+// dlopen handle, created once at load and only read after.
+nonisolated(unsafe) private let skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
 private func sym<T>(_ name: String, _: T.Type) -> T? { dlsym(skylight, name).map { unsafeBitCast($0, to: T.self) } }
 private let mainConnection = sym("CGSMainConnectionID", (@convention(c) () -> UInt32).self)
 private let windowOwner = sym("SLSGetWindowOwner", (@convention(c) (UInt32, UInt32, UnsafeMutablePointer<UInt32>) -> Int32).self)
@@ -99,11 +101,12 @@ let MODIFIERS: [String: CGEventFlags] = ["shift": .maskShift, "ctrl": .maskContr
     "option": .maskAlternate, "opt": .maskAlternate, "super": .maskCommand, "cmd": .maskCommand, "command": .maskCommand, "meta": .maskCommand,
     "win": .maskCommand, "fn": .maskSecondaryFn]
 // Character → (key code, needs shift, needs option) for the current layout, read on the main thread (Text Input Sources).
-var layoutCache: [Character: (CGKeyCode, Bool, Bool)]?
+typealias KeyLayout = [Character: (CGKeyCode, Bool, Bool)]
+private let layoutCache = Locked<KeyLayout?>(nil)
 func keyLayout() -> [Character: (CGKeyCode, Bool, Bool)] {
-    if let layoutCache { return layoutCache }
+    if let cached = layoutCache.get { return cached }
     let map = Thread.isMainThread ? readLayout() : DispatchQueue.main.sync { readLayout() }
-    layoutCache = map
+    layoutCache.set(map)
     return map
 }
 func readLayout() -> [Character: (CGKeyCode, Bool, Bool)] {

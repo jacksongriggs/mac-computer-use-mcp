@@ -1,6 +1,6 @@
 import AppKit
 import ApplicationServices
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 // get_app_state: the key window's accessibility tree (full, then as a diff) and a screenshot of that window alone.
@@ -20,8 +20,11 @@ final class AppSession {
     var windowTitle = ""
     var shownWindow: AXUIElement? // the window the lines belong to: a diff only makes sense within one
 }
-var sessions: [pid_t: AppSession] = [:]
-var lastActionAt = Date.distantPast
+private let sessionTable = Locked<[pid_t: AppSession]>([:])
+func session(for pid: pid_t) -> AppSession? { sessionTable.withLock { $0[pid] } }
+func session(for pid: pid_t, orNew: Void) -> AppSession { sessionTable.withLock { t in if let s = t[pid] { return s }; let s = AppSession(); t[pid] = s; return s } }
+private let lastAction = Locked(Date.distantPast)
+var lastActionAt: Date { get { lastAction.get } set { lastAction.set(newValue) } }
 
 public struct Screenshot {
     public let png: Data
@@ -70,7 +73,8 @@ func snapshot(_ root: AXUIElement, _ session: AppSession, clip: CGRect?) -> (nod
 func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String, _ session: AppSession) -> Screenshot? {
     guard CGPreflightScreenCaptureAccess() else { return nil }
     let done = DispatchSemaphore(value: 0)
-    var shareable: SCShareableContent?
+    // Written by the completion handler; the semaphore orders it before the read.
+    nonisolated(unsafe) var shareable: SCShareableContent?
     SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in shareable = content; done.signal() }
     _ = done.wait(timeout: .now() + 5)
     let candidates = (shareable?.windows ?? []).filter { $0.owningApplication?.processID == app.processIdentifier && $0.windowLayer == 0 && $0.frame.width > 1 }
@@ -84,7 +88,7 @@ func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String
     config.scalesToFit = true
     config.showsCursor = false
     config.ignoreShadowsSingleWindow = true
-    var image: CGImage?
+    nonisolated(unsafe) var image: CGImage?
     SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { img, _ in image = img; done.signal() }
     _ = done.wait(timeout: .now() + 8)
     guard let image else { return nil }
@@ -118,8 +122,7 @@ func appState(_ query: String, disableDiff: Bool, window requested: Int? = nil) 
     let choice = try chooseWindow(windows.infos, requested: requested)
     let window = choice.map { windows.elements[$0.index] }
     let name = app.localizedName ?? target.name
-    let session = sessions[app.processIdentifier] ?? AppSession()
-    sessions[app.processIdentifier] = session
+    let session = session(for: app.processIdentifier, orNew: ())
     func state(_ text: String, _ shot: Screenshot? = nil) -> AppState {
         AppState(app: name, bundleId: app.bundleIdentifier ?? "", pid: Int(app.processIdentifier), text: text, screenshot: shot,
                  screenshotScale: Double(session.shotScale), screenshotDenied: shot == nil && !CGPreflightScreenCaptureAccess())

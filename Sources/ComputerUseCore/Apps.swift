@@ -71,7 +71,9 @@ func launch(_ target: Target) throws -> NSRunningApplication {
     config.activates = false
     config.addsToRecentItems = false
     let done = DispatchSemaphore(value: 0)
-    var launched: NSRunningApplication?, failure: Error?
+    // The completion handler runs on another thread; the semaphore orders its write before our read.
+    nonisolated(unsafe) var launched: NSRunningApplication?
+    nonisolated(unsafe) var failure: Error?
     NSWorkspace.shared.openApplication(at: url, configuration: config) { app, error in launched = app; failure = error; done.signal() }
     _ = done.wait(timeout: .now() + 20)
     guard let app = launched else { throw Failure("Unable to open \(target.name): \(failure?.localizedDescription ?? "timed out").") }
@@ -81,12 +83,11 @@ func launch(_ target: Target) throws -> NSRunningApplication {
 
 // Chromium and Electron apps build their accessibility tree only when asked.
 let CHROMIUM = ["com.google.Chrome", "com.google.Chrome.canary", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"]
-var enabled: Set<pid_t> = []
+private let enabledApps = Locked<Set<pid_t>>([])
 func appElement(_ app: NSRunningApplication) -> AXUIElement {
     let el = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(el, 4)
-    if !enabled.contains(app.processIdentifier) {
-        enabled.insert(app.processIdentifier)
+    if enabledApps.withLock({ $0.insert(app.processIdentifier).inserted }) {
         let manual = AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
         if CHROMIUM.contains(app.bundleIdentifier ?? "") { AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
         if manual || CHROMIUM.contains(app.bundleIdentifier ?? "") { Thread.sleep(forTimeInterval: 0.4) }
