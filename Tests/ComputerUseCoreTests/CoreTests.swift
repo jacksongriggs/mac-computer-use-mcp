@@ -281,7 +281,7 @@ final class MCPServerTests: XCTestCase {
     }
     func testListPingAndErrors() {
         send(["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
-        XCTAssertEqual(((last()["result"] as? [String: Any])?["tools"] as? [Any])?.count, 11)
+        XCTAssertEqual(((last()["result"] as? [String: Any])?["tools"] as? [Any])?.count, 13)
         send(["jsonrpc": "2.0", "id": 2, "method": "ping"])
         XCTAssertEqual(last()["id"] as? Int, 2)
         XCTAssertNotNil(last()["result"])
