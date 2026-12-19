@@ -346,6 +346,8 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(shortcutText("f", modifiers: 4 | 2), "⌃⌥⌘F")
         XCTAssertEqual(shortcutText("1", modifiers: 8), "1", "bit 3 means no Command")
         XCTAssertEqual(shortcutText("", modifiers: 0), "")
+        XCTAssertEqual(shortcutText("\t", modifiers: 4), "⌃⌘⇥", "Dorico's Next Tab reports a Tab character")
+        XCTAssertEqual(shortcutText("\u{1}", modifiers: 0), "", "an unnamed control character is left out")
     }
     func testListingFormat() {
         let items = [MenuEntry(title: "Save As…", shortcut: "⇧⌘S"), MenuEntry(title: "Show Rulers", mark: "✓"),

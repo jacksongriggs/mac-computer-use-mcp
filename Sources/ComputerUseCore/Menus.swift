@@ -56,13 +56,16 @@ func editDistance(_ a: String, _ b: String) -> Int {
 
 /// ⇧⌘S from the item's AXMenuItemCmdChar and AXMenuItemCmdModifiers (bit 0 Shift, 1 Option, 2 Control, 3 no Command).
 func shortcutText(_ char: String, modifiers: Int) -> String {
-    guard !char.isEmpty else { return "" }
+    // Keys without a printable character come as control characters (Dorico's ⌃Tab): name them or leave them out.
+    let named = ["\t": "⇥", "\r": "↩", "\u{3}": "⌤", " ": "Space", "\u{1B}": "⎋", "\u{7F}": "⌫", "\u{8}": "⌫"]
+    let key = named[char] ?? (char.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "" : char.uppercased())
+    guard !key.isEmpty else { return "" }
     var out = ""
     if modifiers & 4 != 0 { out += "⌃" }
     if modifiers & 2 != 0 { out += "⌥" }
     if modifiers & 1 != 0 { out += "⇧" }
     if modifiers & 8 == 0 { out += "⌘" }
-    return out + char.uppercased()
+    return out + key
 }
 
 /// "Save As…  ⇧⌘S [checked] [disabled] [submenu]"
@@ -161,5 +164,5 @@ func clickMenuItem(_ input: [String: Any]) throws -> String {
     if !entry.enabled { throw Failure("\"\(shown)\" is disabled: the app does not allow it now (a dialog may be open, or nothing is selected).") }
     Indicator.cursor(nil)
     guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { throw Failure("\(name) refused \"\(shown)\": it may need the app in front, or its menu to be open.") }
-    return "Chose \(shown)."
+    return "Chose \"\(shown)\"."
 }
