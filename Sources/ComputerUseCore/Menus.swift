@@ -28,6 +28,7 @@ enum MenuMatch: Equatable { case found(Int), missing(closest: [String]) }
 func matchMenuTitle(_ wanted: String, in entries: [MenuEntry]) -> MenuMatch {
     if let i = entries.firstIndex(where: { $0.title == wanted }) { return .found(i) }
     let key = normalizedTitle(wanted)
+    if key.isEmpty { return .missing(closest: entries.prefix(5).map { $0.title }) }
     if let i = entries.firstIndex(where: { normalizedTitle($0.title) == key }) { return .found(i) }
     let ranked = entries.map { entry -> (String, Int) in
         let t = normalizedTitle(entry.title)
@@ -56,9 +57,9 @@ func editDistance(_ a: String, _ b: String) -> Int {
 
 /// ⇧⌘S from the item's AXMenuItemCmdChar and AXMenuItemCmdModifiers (bit 0 Shift, 1 Option, 2 Control, 3 no Command).
 func shortcutText(_ char: String, modifiers: Int) -> String {
-    // Keys without a printable character come as control characters (Dorico's ⌃Tab): name them or leave them out.
+    // Keys without a printable character come as control characters (Dorico's ⌃Tab) or private-use ones (arrows): name them or leave them out.
     let named = ["\t": "⇥", "\r": "↩", "\u{3}": "⌤", " ": "Space", "\u{1B}": "⎋", "\u{7F}": "⌫", "\u{8}": "⌫"]
-    let key = named[char] ?? (char.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "" : char.uppercased())
+    let key = named[char] ?? (char.unicodeScalars.contains { $0.properties.generalCategory == .control || $0.properties.generalCategory == .privateUse } ? "" : char.uppercased())
     guard !key.isEmpty else { return "" }
     var out = ""
     if modifiers & 4 != 0 { out += "⌃" }
@@ -109,12 +110,18 @@ func readMenuLevel(_ container: AXUIElement) -> MenuLevel {
 
 // Walks the path from the menu bar. Returns the level reached and the element of the last title (nil for an empty path).
 func walkMenu(_ appEl: AXUIElement, _ app: String, _ path: [String]) throws -> (level: MenuLevel, item: AXUIElement?, entry: MenuEntry?, titles: [String]) {
-    guard let bar = attr(appEl, kAXMenuBarAttribute).map({ $0 as! AXUIElement }) else { throw Failure("\(app) has no menu bar it exposes. Use get_app_state and its window instead.") }
-    var level = readMenuLevel(bar), item: AXUIElement?, entry: MenuEntry?, titles: [String] = []
+    guard let bar = attr(appEl, kAXMenuBarAttribute).flatMap({ CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }) else { throw Failure("\(app) has no menu bar it exposes. Use get_app_state and its window instead.") }
+    // The Apple menu belongs to the system, not the app: Sleep, Restart, Recent Items. Approvals cover the app only.
+    var level = readMenuLevel(bar)
+    if let apple = level.entries.firstIndex(where: { $0.title == "Apple" }) {
+        level = MenuLevel(entries: level.entries.enumerated().filter { $0.offset != apple }.map { $0.element }, elements: level.elements.enumerated().filter { $0.offset != apple }.map { $0.element })
+    }
+    var item: AXUIElement?, entry: MenuEntry?, titles: [String] = []
     for (depth, wanted) in path.enumerated() {
         switch matchMenuTitle(wanted, in: level.entries) {
         case .missing(let closest):
             let where_ = titles.isEmpty ? "in the menu bar" : "in \(titles.joined(separator: " > "))"
+            if closest.isEmpty { throw Failure("No menu item \"\(wanted)\" \(where_): that menu has no items now.") }
             throw Failure("No menu item \"\(wanted)\" \(where_). Closest: \(closest.map { "\"\($0)\"" }.joined(separator: ", ")).")
         case .found(let i):
             item = level.elements[i]; entry = level.entries[i]; titles.append(level.entries[i].title)
@@ -144,7 +151,7 @@ func menuPath(_ input: [String: Any]) throws -> [String] {
 
 func listMenu(_ input: [String: Any]) throws -> String {
     let (app, appEl) = try menuTarget(input)
-    let path = try menuPath(input), name = app.localizedName ?? ""
+    let path = try menuPath(input), name = app.localizedName ?? app.bundleIdentifier ?? "the app"
     let reached = try walkMenu(appEl, name, path)
     if path.isEmpty { return formatMenu(app: name, path: [], entries: reached.level.entries) }
     guard let item = reached.item, let submenu = children(item).first(where: { str($0, kAXRoleAttribute) == "AXMenu" }) else {
@@ -155,14 +162,17 @@ func listMenu(_ input: [String: Any]) throws -> String {
 
 func clickMenuItem(_ input: [String: Any]) throws -> String {
     let (app, appEl) = try menuTarget(input)
-    let path = try menuPath(input), name = app.localizedName ?? ""
+    let path = try menuPath(input), name = app.localizedName ?? app.bundleIdentifier ?? "the app"
     guard !path.isEmpty else { throw Failure("Give the path of the item, such as [\"File\", \"Export\", \"MusicXML…\"].") }
     let reached = try walkMenu(appEl, name, path)
     guard let item = reached.item, let entry = reached.entry else { throw Failure("No such menu item.") }
     let shown = reached.titles.joined(separator: " > ")
-    if entry.hasSubmenu { throw Failure("\"\(shown)\" is a menu, not an item: list_menu with this path shows what is inside it.") }
+    if path.count == 1 || entry.hasSubmenu { throw Failure("\"\(shown)\" is a menu, not an item: list_menu with this path shows what is inside it.") }
     if !entry.enabled { throw Failure("\"\(shown)\" is disabled: the app does not allow it now (a dialog may be open, or nothing is selected).") }
     Indicator.cursor(nil)
-    guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { throw Failure("\(name) refused \"\(shown)\": it may need the app in front, or its menu to be open.") }
+    let pressed = AXUIElementPerformAction(item, kAXPressAction as CFString)
+    // An item that opens a dialog and waits for it (Open…, Save…) can time out the press although it ran.
+    if pressed == .cannotComplete { return "Chose \"\(shown)\", but \(name) did not answer in time: it may have opened a dialog. Call get_app_state to see." }
+    guard pressed == .success else { throw Failure("\(name) refused \"\(shown)\": it may need the app in front, or its menu to be open.") }
     return "Chose \"\(shown)\"."
 }

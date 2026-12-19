@@ -23,6 +23,7 @@ func windowKind(_ w: WindowInfo) -> String { roleName(w.role, w.subrole) }
 /// `reason` says why when it is not the focused one.
 func chooseWindow(_ windows: [WindowInfo], requested: Int?) throws -> (index: Int, reason: String?)? {
     if let requested {
+        guard !windows.isEmpty else { throw Failure("This app has no open window to read.") }
         guard windows.indices.contains(requested) else { throw Failure("This app has no window \(requested): the windows are numbered 0 to \(windows.count - 1) in the latest state.") }
         return (requested, nil)
     }
@@ -30,7 +31,7 @@ func chooseWindow(_ windows: [WindowInfo], requested: Int?) throws -> (index: In
     let focused = windows.firstIndex { $0.focused } ?? windows.firstIndex { $0.main } ?? 0
     // A sheet of the focused window first, then any other open modal one.
     let modal = windows.indices.filter { windows[$0].modal && !windows[$0].minimized }
-    if let pick = modal.first(where: { windows[$0].parent == focused }) ?? modal.first(where: { $0 == focused }) ?? modal.first, pick != focused {
+    if let pick = modal.first(where: { windows[$0].parent == focused }) ?? modal.first(where: { $0 == focused }) ?? modal.first(where: { windows[$0].parent == nil }), pick != focused {
         return (pick, "Showing the modal \(windowKind(windows[pick])) \(pick), which blocks the window in focus (\(focused)).")
     }
     return (focused, nil)
@@ -63,7 +64,7 @@ func windowListing(_ windows: [WindowInfo], chosen: Int) -> String? {
 
 /// Whether a window lies outside every screen (frames in the same coordinates).
 func isOffscreen(_ frame: CGRect, screens: [CGRect]) -> Bool {
-    guard frame.width > 0, frame.height > 0 else { return false }
+    guard frame.width > 0, frame.height > 0, !screens.isEmpty else { return false }
     return !screens.contains { $0.intersects(frame) }
 }
 

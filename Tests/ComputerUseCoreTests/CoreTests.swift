@@ -374,6 +374,14 @@ final class MenuTests: XCTestCase {
         XCTAssertNil(ToolCatalog.validate(["app": "Dorico"], against: list))
         XCTAssertNil(ToolCatalog.validate(["app": "Dorico", "path": NSNull()], against: list), "null counts as absent")
     }
+    func testBlankTitleMatchesNothing() {
+        let entries = [MenuEntry(title: "…"), MenuEntry(title: "Open…")]
+        guard case .missing = matchMenuTitle("   ", in: entries) else { return XCTFail("a blank title found an item") }
+        guard case .missing = matchMenuTitle("...", in: entries) else { return XCTFail("an ellipsis alone found an item") }
+    }
+    func testArrowKeysAreNotPrintedRaw() {
+        XCTAssertEqual(shortcutText("\u{F700}", modifiers: 0), "")
+    }
 }
 
 final class WindowTests: XCTestCase {
@@ -430,6 +438,17 @@ final class WindowTests: XCTestCase {
         // Dorico's Save prompt is an AXWindow whose subrole says dialog.
         let prompt = WindowInfo(role: "AXWindow", subrole: "AXDialog", title: "", modal: true)
         XCTAssertTrue(windowListing([score, prompt], chosen: 1)!.contains("1 dialog \"\" (shown, modal)"))
+    }
+    func testSheetOfAnotherWindowDoesNotTakeOverTheFocusedOne() {
+        let a = WindowInfo(role: "AXWindow", title: "A", focused: true), b = WindowInfo(role: "AXWindow", title: "B")
+        let sheet = WindowInfo(role: "AXSheet", title: "", modal: true, parent: 1)
+        XCTAssertEqual(try chooseWindow([a, b, sheet], requested: nil)?.index, 0)
+    }
+    func testNoWindowAndARequestSaysSo() {
+        XCTAssertThrowsError(try chooseWindow([], requested: 0)) { XCTAssertTrue("\($0)".contains("no open window") || ($0 as? Failure)?.message.contains("no open window") == true) }
+    }
+    func testNoScreensIsNotOffscreen() {
+        XCTAssertFalse(isOffscreen(CGRect(x: 0, y: 0, width: 10, height: 10), screens: []))
     }
     func testOffscreen() {
         let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800), CGRect(x: 1000, y: 0, width: 500, height: 800)]

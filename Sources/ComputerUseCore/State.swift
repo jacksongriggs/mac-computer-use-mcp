@@ -18,7 +18,7 @@ final class AppSession {
     var windowID: CGWindowID?
     var shotScale: CGFloat = 1
     var windowTitle = ""
-    var shownWindow = "" // role, title and number of the window the lines belong to: a diff only makes sense within one
+    var shownWindow: AXUIElement? // the window the lines belong to: a diff only makes sense within one
 }
 var sessions: [pid_t: AppSession] = [:]
 var lastActionAt = Date.distantPast
@@ -134,6 +134,7 @@ func appState(_ query: String, disableDiff: Bool, window requested: Int? = nil) 
             text += " Its menu bar:\n" + tree.nodes.filter { $0.depth <= 2 }.map { String(repeating: "\t", count: $0.depth) + "\($0.id) \($0.text)" }.joined(separator: "\n")
         }
         session.lines = [:]
+        session.shownWindow = nil
         Indicator.hide()
         return state(text)
     }
@@ -145,9 +146,9 @@ func appState(_ query: String, disableDiff: Bool, window requested: Int? = nil) 
     session.windowFrame = winFrame
     session.windowTitle = title
     let header = "Window: \"\(title)\", App: \(name)."
-    let shown = "\(windows.infos[chosen].role) \(chosen) \(title)"
-    let sameWindow = session.shownWindow == shown
-    session.shownWindow = shown
+    let sameWindow = session.shownWindow.map { CFEqual($0, window) } ?? false
+    session.shownWindow = window
+    session.windowID = nil
     let lines = Dictionary(tree.nodes.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
     let full = tree.nodes.map { String(repeating: "\t", count: $0.depth) + "\($0.id) \($0.text)" }
     var text: String

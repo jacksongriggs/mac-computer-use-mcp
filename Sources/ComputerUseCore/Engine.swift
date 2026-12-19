@@ -18,7 +18,7 @@ public enum Engine {
             let t = try resolve(input["app"] as? String ?? "")
             return ["name": t.name, "bundleId": t.bundleId ?? "", "path": t.url?.path ?? "", "running": t.running != nil]
         case "list_apps": return listApps()
-        case "get_app_state": return try appState(input["app"] as? String ?? "", disableDiff: input["disableDiff"] as? Bool ?? false, window: (input["window"] as? NSNumber)?.intValue)
+        case "get_app_state": return try appState(input["app"] as? String ?? "", disableDiff: input["disableDiff"] as? Bool ?? false, window: (input["window"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() || $0.doubleValue != $0.doubleValue.rounded() ? nil : $0.intValue })
         case "list_menu": return try listMenu(input)
         default: break
         }

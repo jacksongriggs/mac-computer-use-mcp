@@ -146,9 +146,9 @@ The tool names and shapes follow the Codex Computer Use plugin, so agents and pr
 
 `list_menu` and `click_menu_item` are named like `list_apps` and `click`: one reads, one acts, and both take `app` and a `path` of menu titles. The menu bar is not part of a window's tree, so without them an agent could only reach a menu item by opening the menu or guessing a shortcut.
 
-- `list_menu` with no `path` lists the top menus; `["File"]` lists that menu; a title marked `[submenu]` extends the path. Each item shows its shortcut (`⇧⌘S`), `[checked]` or `[mixed]`, `[disabled]`.
+- `list_menu` with no `path` lists the app's top menus (not the system's Apple menu, which approvals for one app do not cover); `["File"]` lists that menu; a title marked `[submenu]` extends the path. Each item shows its shortcut (`⇧⌘S`), `[checked]` or `[mixed]`, `[disabled]`.
 - `click_menu_item` presses the item in place, so the menu never opens and the app stays behind. Titles match exactly first, then ignoring case, spacing and ellipsis (`…` or `...`). With no match, the answer names the closest titles. Disabled items and menus are refused with a reason.
-- Disabled marks come from the app's last menu validation. An app that has not been in front lately can show `Close` disabled while its window is open; if so, use the window's own button or `foreground`.
+- Disabled marks come from the app's last menu validation. An app that has not been in front lately can show `Close` disabled while its window is open; if so, use the window's own button instead.
 - `get_app_state` lists the other windows (kind, title, modal, minimized, off-screen) when there are several. An open modal dialog or sheet is read instead of the window behind it, and the window behind says `blocked by modal N`. `window: N` reads another window; changing windows returns the full tree, not a diff.
 
 Checked on mbp-m1 (macOS 27, 19 Dec 2026), with Dorico 6 (project with unsaved changes) and TextEdit (unsaved new document). Nothing was saved or discarded; each prompt was answered with Cancel.
