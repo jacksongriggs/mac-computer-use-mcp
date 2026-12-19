@@ -18,6 +18,7 @@ final class AppSession {
     var windowID: CGWindowID?
     var shotScale: CGFloat = 1
     var windowTitle = ""
+    var shownWindow: AXUIElement? // the window the lines belong to: a diff only makes sense within one
 }
 var sessions: [pid_t: AppSession] = [:]
 var lastActionAt = Date.distantPast
@@ -103,7 +104,7 @@ func distance(_ w: SCWindow, _ f: CGRect, _ title: String) -> CGFloat {
 public func screenLocked() -> Bool { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool) ?? false }
 let SCREEN_LOCKED = "The screen is locked: Computer Use is paused until the user unlocks the Mac."
 
-func appState(_ query: String, disableDiff: Bool) throws -> AppState {
+func appState(_ query: String, disableDiff: Bool, window requested: Int? = nil) throws -> AppState {
     guard AXIsProcessTrusted() else { throw Failure(ACCESSIBILITY_DENIED) }
     guard !screenLocked() else { throw Failure(SCREEN_LOCKED) }
     let target = try resolve(query)
@@ -112,8 +113,10 @@ func appState(_ query: String, disableDiff: Bool) throws -> AppState {
     let since = Date().timeIntervalSince(lastActionAt)
     if since < 1 { Thread.sleep(forTimeInterval: 1 - since) }
     let appEl = appElement(app)
-    var window = keyWindow(appEl)
-    if window == nil { wait(5) { keyWindow(appEl) != nil }; window = keyWindow(appEl) }
+    var windows = collectWindows(appEl)
+    if windows.infos.isEmpty && requested == nil { wait(5) { !collectWindows(appEl).infos.isEmpty }; windows = collectWindows(appEl) }
+    let choice = try chooseWindow(windows.infos, requested: requested)
+    let window = choice.map { windows.elements[$0.index] }
     let name = app.localizedName ?? target.name
     let session = sessions[app.processIdentifier] ?? AppSession()
     sessions[app.processIdentifier] = session
@@ -131,9 +134,11 @@ func appState(_ query: String, disableDiff: Bool) throws -> AppState {
             text += " Its menu bar:\n" + tree.nodes.filter { $0.depth <= 2 }.map { String(repeating: "\t", count: $0.depth) + "\($0.id) \($0.text)" }.joined(separator: "\n")
         }
         session.lines = [:]
+        session.shownWindow = nil
         Indicator.hide()
         return state(text)
     }
+    let chosen = choice!.index
     let title = str(window, kAXTitleAttribute) ?? ""
     let winFrame = frame(window)
     let tree = snapshot(window, session, clip: winFrame?.insetBy(dx: -2, dy: -2))
@@ -141,10 +146,13 @@ func appState(_ query: String, disableDiff: Bool) throws -> AppState {
     session.windowFrame = winFrame
     session.windowTitle = title
     let header = "Window: \"\(title)\", App: \(name)."
+    let sameWindow = session.shownWindow.map { CFEqual($0, window) } ?? false
+    session.shownWindow = window
+    session.windowID = nil
     let lines = Dictionary(tree.nodes.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
     let full = tree.nodes.map { String(repeating: "\t", count: $0.depth) + "\($0.id) \($0.text)" }
     var text: String
-    if disableDiff || session.lines.isEmpty {
+    if disableDiff || session.lines.isEmpty || !sameWindow {
         text = header + "\n" + full.joined(separator: "\n")
     } else {
         let removed = session.lines.keys.filter { lines[$0] == nil }.sorted()
@@ -164,6 +172,9 @@ func appState(_ query: String, disableDiff: Bool) throws -> AppState {
         }
     }
     session.lines = lines
+    if let reason = choice?.reason { text += "\n" + reason }
+    if let by = blockingWindow(windows.infos, chosen) { text += "\nThis window is blocked by the modal \(windowKind(windows.infos[by])) \(by): its controls are disabled until that is answered (window: \(by))." }
+    if let listing = windowListing(windows.infos, chosen: chosen) { text += "\n" + listing }
     if tree.truncated > 0 { text += "\n(\(tree.truncated) more elements not listed: scroll, or read the screenshot.)" }
     if let focused = attr(appEl, kAXFocusedUIElementAttribute).map({ $0 as! AXUIElement }) {
         if let id = session.ids[Key(el: focused)], let line = lines[id] { text += "\nThe focused UI element is \(id) \(line.count > 400 ? String(line.prefix(400)) + "…" : line)" }

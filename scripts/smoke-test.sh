@@ -22,7 +22,7 @@ for line in sys.stdin:
     message = json.loads(line)
     replies[message["id"]] = message
 assert replies[1]["result"]["protocolVersion"] == "2025-06-18", "initialize"
-assert len(replies[2]["result"]["tools"]) == 11, "tools/list"
+assert len(replies[2]["result"]["tools"]) == 13, "tools/list"
 assert replies[3]["result"]["isError"] is True, "invalid call refused"
 print("ok (%s)" % label)
 ' "$1"

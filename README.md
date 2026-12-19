@@ -129,7 +129,9 @@ The tool names and shapes follow the Codex Computer Use plugin, so agents and pr
 | Tool | What it does |
 |---|---|
 | `list_apps` | Apps running now and apps used in the last 14 days |
-| `get_app_state` | Accessibility tree of the key window, plus a screenshot. Opens the app in the background if needed. Returns a diff after the first call |
+| `get_app_state` | Accessibility tree of the key window, plus a screenshot. Opens the app in the background if needed. Returns a diff after the first call. Lists the app's other windows, shows an open modal dialog or sheet first, and takes `window` to read another ([below](#menus-and-windows)) |
+| `list_menu` | The app's menu bar, or one menu: titles, shortcuts, marks, disabled items and submenus, without opening anything on screen |
+| `click_menu_item` | Chooses a menu item by its path (`["File", "Export", "MusicXML…"]`) with an accessibility press, in the background |
 | `click` | Element by index, or a point in screenshot pixels. Supports right/middle buttons, double/triple clicks and modifiers |
 | `perform_secondary_action` | Accessibility actions such as Show Menu, Increment, Raise |
 | `set_value` | Replaces the value of a settable element |
@@ -139,6 +141,29 @@ The tool names and shapes follow the Codex Computer Use plugin, so agents and pr
 | `press_key` | Keys and combinations in xdotool syntax (`Return`, `super+c`, `shift+Tab`, `KP_0`), following the current keyboard layout. With `steps`, a key script for holds and chords ([below](#key-scripts)) |
 | `type_text` | Types text one character at a time |
 | `paste` | Inserts plain text, Markdown or HTML at the cursor |
+
+### Menus and windows
+
+`list_menu` and `click_menu_item` are named like `list_apps` and `click`: one reads, one acts, and both take `app` and a `path` of menu titles. The menu bar is not part of a window's tree, so without them an agent could only reach a menu item by opening the menu or guessing a shortcut.
+
+- `list_menu` with no `path` lists the app's top menus (not the system's Apple menu, which approvals for one app do not cover); `["File"]` lists that menu; a title marked `[submenu]` extends the path. Each item shows its shortcut (`⇧⌘S`), `[checked]` or `[mixed]`, `[disabled]`.
+- `click_menu_item` presses the item in place, so the menu never opens and the app stays behind. Titles match exactly first, then ignoring case, spacing and ellipsis (`…` or `...`). With no match, the answer names the closest titles. Disabled items and menus are refused with a reason.
+- Disabled marks come from the app's last menu validation. An app that has not been in front lately can show `Close` disabled while its window is open; if so, use the window's own button instead.
+- `get_app_state` lists the other windows (kind, title, modal, minimized, off-screen) when there are several. An open modal dialog or sheet is read instead of the window behind it, and the window behind says `blocked by modal N`. `window: N` reads another window; changing windows returns the full tree, not a diff.
+
+Checked on mbp-m1 (macOS 27, 19 Dec 2026), with Dorico 6 (project with unsaved changes) and TextEdit (unsaved new document). Nothing was saved or discarded; each prompt was answered with Cancel.
+
+| | Result |
+|---|---|
+| Dorico, `list_menu` with no path, `["File"]`, `["File","Export"]`, `["Window"]` | Ten top menus; items with shortcuts and submenus; `[checked]` and `[disabled]` shown. Dorico spells ellipsis as `...` and gives Tab-based shortcuts as control characters, which are named or left out |
+| Dorico, `["dorico","preferences"]` | Matched `Preferences...` loosely; the dialog opened with Dorico still behind. Escape closed it |
+| Dorico, `File > Export > MusicXLM` | Refused, closest titles listed (`MusicXML...`, `Audio...`) |
+| Dorico, `Window > Mixer`, `File > Export` | Refused: disabled; a menu, not an item |
+| Dorico, `File > Close Project` | Save prompt opened (an `AXWindow`, subrole `AXDialog`, modal). `get_app_state` read it (Save, Cancel, Don't Save) and listed the score windows as `blocked by modal 0` |
+| Dorico, `window: 1`, then Cancel | The blocked score window read with its note, as a full tree; Cancel returned to the project, still open and unsaved |
+| TextEdit, `File > New`, `list_menu ["File"]` | A new window in the background; items listed. A TextEdit never put in front exposes no menu bar until it has launched fully; it was opened with `open -a` first |
+| TextEdit, `File > Close` on a window with text | Refused as disabled: the menu was not validated while TextEdit was behind. The close button opened the sheet instead |
+| TextEdit, Save sheet | Read as `sheet save` (modal, sheet of 0), the window behind `blocked by modal 1`. Cancel kept the document; TextEdit left running |
 
 ### Key scripts
 

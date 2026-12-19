@@ -281,7 +281,7 @@ final class MCPServerTests: XCTestCase {
     }
     func testListPingAndErrors() {
         send(["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
-        XCTAssertEqual(((last()["result"] as? [String: Any])?["tools"] as? [Any])?.count, 11)
+        XCTAssertEqual(((last()["result"] as? [String: Any])?["tools"] as? [Any])?.count, 13)
         send(["jsonrpc": "2.0", "id": 2, "method": "ping"])
         XCTAssertEqual(last()["id"] as? Int, 2)
         XCTAssertNotNil(last()["result"])
@@ -317,5 +317,150 @@ final class LineServerTests: XCTestCase {
         XCTAssertNotNil(unknown["error"])
         let permissions = LineServer.answer(["id": "a", "op": "permissions"])
         XCTAssertNotNil((permissions["result"] as? [String: Any])?["accessibility"])
+    }
+}
+
+final class MenuTests: XCTestCase {
+    let file = ["New", "Open…", "Export", "Save As…", "Close"].map { MenuEntry(title: $0) }
+    func testExactTitleBeatsLooseOne() {
+        let entries = [MenuEntry(title: "open"), MenuEntry(title: "Open…")]
+        XCTAssertEqual(matchMenuTitle("Open…", in: entries), .found(1))
+        XCTAssertEqual(matchMenuTitle("open", in: entries), .found(0))
+    }
+    func testCaseAndEllipsisAreIgnored() {
+        XCTAssertEqual(matchMenuTitle("save as...", in: file), .found(3))
+        XCTAssertEqual(matchMenuTitle("SAVE AS", in: file), .found(3))
+        XCTAssertEqual(matchMenuTitle("Open…", in: [MenuEntry(title: "Open...")]), .found(0))
+        XCTAssertEqual(matchMenuTitle("Save  As", in: [MenuEntry(title: "Save\u{00A0}As…")]), .found(0))
+    }
+    func testNoMatchNamesTheClosestTitles() {
+        guard case .missing(let closest) = matchMenuTitle("Exprt", in: file) else { return XCTFail("matched") }
+        XCTAssertEqual(closest.first, "Export")
+        XCTAssertLessThanOrEqual(closest.count, 5)
+        guard case .missing(let near) = matchMenuTitle("Save", in: file) else { return XCTFail("matched") }
+        XCTAssertEqual(near.first, "Save As…", "a title containing the request comes first")
+    }
+    func testShortcuts() {
+        XCTAssertEqual(shortcutText("s", modifiers: 1), "⇧⌘S")
+        XCTAssertEqual(shortcutText("z", modifiers: 0), "⌘Z")
+        XCTAssertEqual(shortcutText("f", modifiers: 4 | 2), "⌃⌥⌘F")
+        XCTAssertEqual(shortcutText("1", modifiers: 8), "1", "bit 3 means no Command")
+        XCTAssertEqual(shortcutText("", modifiers: 0), "")
+        XCTAssertEqual(shortcutText("\t", modifiers: 4), "⌃⌘⇥", "Dorico's Next Tab reports a Tab character")
+        XCTAssertEqual(shortcutText("\u{1}", modifiers: 0), "", "an unnamed control character is left out")
+    }
+    func testListingFormat() {
+        let items = [MenuEntry(title: "Save As…", shortcut: "⇧⌘S"), MenuEntry(title: "Show Rulers", mark: "✓"),
+                     MenuEntry(title: "Paste", enabled: false, shortcut: "⌘V"), MenuEntry(title: "Export", hasSubmenu: true)]
+        XCTAssertEqual(formatMenu(app: "Dorico", path: ["File"], entries: items), """
+            Dorico > File:
+            - Save As…  ⇧⌘S
+            - Show Rulers [checked]
+            - Paste  ⌘V [disabled]
+            - Export [submenu]
+            Add a [submenu] title to the path to list it.
+            """)
+        XCTAssertTrue(formatMenu(app: "Dorico", path: [], entries: [MenuEntry(title: "File")]).hasPrefix("Menu bar of Dorico:\n- File"))
+    }
+    func testMenuToolSchemas() {
+        let click = ToolCatalog.schema(of: "click_menu_item")!
+        XCTAssertNil(ToolCatalog.validate(["app": "Dorico", "path": ["File", "Export", "MusicXML…"]], against: click))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico"], against: click), "path is required")
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "path": []], against: click))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "path": ["File", 3]], against: click), "items are checked one by one")
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "path": ["File", ""]], against: click))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "path": "File"], against: click))
+        let list = ToolCatalog.schema(of: "list_menu")!
+        XCTAssertNil(ToolCatalog.validate(["app": "Dorico"], against: list))
+        XCTAssertNil(ToolCatalog.validate(["app": "Dorico", "path": NSNull()], against: list), "null counts as absent")
+    }
+    func testBlankTitleMatchesNothing() {
+        let entries = [MenuEntry(title: "…"), MenuEntry(title: "Open…")]
+        guard case .missing = matchMenuTitle("   ", in: entries) else { return XCTFail("a blank title found an item") }
+        guard case .missing = matchMenuTitle("...", in: entries) else { return XCTFail("an ellipsis alone found an item") }
+    }
+    func testArrowKeysAreNotPrintedRaw() {
+        XCTAssertEqual(shortcutText("\u{F700}", modifiers: 0), "")
+    }
+}
+
+final class WindowTests: XCTestCase {
+    // Dorico's Save prompt: a dialog the score window cannot be closed past.
+    let score = WindowInfo(role: "AXWindow", title: "Song in Song – 2", focused: true)
+    let dialog = WindowInfo(role: "AXDialog", title: "", modal: true)
+    func testModalDialogIsPreferredOverTheFocusedWindow() throws {
+        let pick = try XCTUnwrap(try chooseWindow([score, dialog], requested: nil))
+        XCTAssertEqual(pick.index, 1)
+        XCTAssertNotNil(pick.reason)
+    }
+    func testSheetOfTheFocusedWindowBeatsOtherModals() throws {
+        let other = WindowInfo(role: "AXWindow", title: "B")
+        let sheet = WindowInfo(role: "AXSheet", modal: true, parent: 1)
+        let pick = try chooseWindow([other, WindowInfo(role: "AXWindow", title: "A", focused: true), sheet, dialog], requested: nil)
+        XCTAssertEqual(pick?.index, 2)
+    }
+    func testFocusedWindowWithoutAModal() throws {
+        let back = WindowInfo(role: "AXWindow", title: "Back")
+        XCTAssertEqual(try chooseWindow([back, score], requested: nil)?.index, 1)
+        XCTAssertNil(try chooseWindow([back, score], requested: nil)?.reason)
+        XCTAssertEqual(try chooseWindow([back, WindowInfo(role: "AXWindow", main: true)], requested: nil)?.index, 1, "main when none is focused")
+        XCTAssertEqual(try chooseWindow([back, WindowInfo(role: "AXWindow")], requested: nil)?.index, 0)
+        XCTAssertNil(try chooseWindow([], requested: nil))
+    }
+    func testMinimizedModalIsIgnored() throws {
+        var hidden = dialog; hidden.minimized = true
+        XCTAssertEqual(try chooseWindow([score, hidden], requested: nil)?.index, 0)
+    }
+    func testRequestedWindowWins() throws {
+        XCTAssertEqual(try chooseWindow([score, dialog], requested: 0)?.index, 0)
+        XCTAssertThrowsError(try chooseWindow([score, dialog], requested: 2))
+    }
+    func testBlockedWindows() {
+        XCTAssertEqual(blockingWindow([score, dialog], 0), 1)
+        XCTAssertNil(blockingWindow([score, dialog], 1), "the dialog itself is not blocked")
+        XCTAssertNil(blockingWindow([score], 0))
+        let sheet = WindowInfo(role: "AXSheet", modal: true, parent: 0)
+        XCTAssertNil(blockingWindow([score, WindowInfo(role: "AXWindow", title: "B"), sheet], 1), "a sheet blocks only its own window")
+        XCTAssertEqual(blockingWindow([score, WindowInfo(role: "AXWindow", title: "B"), sheet], 0), 2)
+    }
+    func testListing() {
+        XCTAssertNil(windowListing([score], chosen: 0), "nothing to list for one window")
+        var hidden = WindowInfo(role: "AXWindow", title: "Parts")
+        hidden.minimized = true; hidden.offscreen = true
+        XCTAssertEqual(windowListing([score, dialog, hidden], chosen: 1), """
+            Windows (pass window: N to get_app_state to read another):
+            0 window "Song in Song – 2" (focused, blocked by modal 1)
+            1 dialog "" (shown, modal)
+            2 window "Parts" (blocked by modal 1, minimized, off-screen)
+            """)
+    }
+    func testDialogBySubroleIsNamedADialog() {
+        // Dorico's Save prompt is an AXWindow whose subrole says dialog.
+        let prompt = WindowInfo(role: "AXWindow", subrole: "AXDialog", title: "", modal: true)
+        XCTAssertTrue(windowListing([score, prompt], chosen: 1)!.contains("1 dialog \"\" (shown, modal)"))
+    }
+    func testSheetOfAnotherWindowDoesNotTakeOverTheFocusedOne() {
+        let a = WindowInfo(role: "AXWindow", title: "A", focused: true), b = WindowInfo(role: "AXWindow", title: "B")
+        let sheet = WindowInfo(role: "AXSheet", title: "", modal: true, parent: 1)
+        XCTAssertEqual(try chooseWindow([a, b, sheet], requested: nil)?.index, 0)
+    }
+    func testNoWindowAndARequestSaysSo() {
+        XCTAssertThrowsError(try chooseWindow([], requested: 0)) { XCTAssertTrue("\($0)".contains("no open window") || ($0 as? Failure)?.message.contains("no open window") == true) }
+    }
+    func testNoScreensIsNotOffscreen() {
+        XCTAssertFalse(isOffscreen(CGRect(x: 0, y: 0, width: 10, height: 10), screens: []))
+    }
+    func testOffscreen() {
+        let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800), CGRect(x: 1000, y: 0, width: 500, height: 800)]
+        XCTAssertFalse(isOffscreen(CGRect(x: 900, y: 100, width: 300, height: 300), screens: screens), "across two screens")
+        XCTAssertTrue(isOffscreen(CGRect(x: -5000, y: 100, width: 300, height: 300), screens: screens))
+        XCTAssertFalse(isOffscreen(.zero, screens: screens), "no size is no verdict")
+    }
+    func testGetAppStateSchemaTakesAWindow() {
+        let state = ToolCatalog.schema(of: "get_app_state")!
+        XCTAssertNil(ToolCatalog.validate(["app": "Dorico", "window": 2], against: state))
+        XCTAssertNil(ToolCatalog.validate(["app": "Dorico", "window": NSNull()], against: state))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "window": -1], against: state))
+        XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "window": "2"], against: state))
     }
 }

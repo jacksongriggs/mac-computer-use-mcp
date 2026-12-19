@@ -6,7 +6,7 @@ import ApplicationServices
 
 public enum Engine {
     /// Operations an agent may call, in the order the tools are listed.
-    public static let toolOperations = ["list_apps", "get_app_state", "click", "perform_secondary_action", "set_value", "select_text", "scroll", "drag", "press_key", "type_text", "paste"]
+    public static let toolOperations = ["list_apps", "get_app_state", "list_menu", "click_menu_item", "click", "perform_secondary_action", "set_value", "select_text", "scroll", "drag", "press_key", "type_text", "paste"]
 
     /// Runs one operation. Returns an AppState (get_app_state), a list of app dictionaries (list_apps), a dictionary
     /// (permissions, resolve) or a short confirmation sentence (actions). Errors are Failure with a message for the agent.
@@ -18,11 +18,13 @@ public enum Engine {
             let t = try resolve(input["app"] as? String ?? "")
             return ["name": t.name, "bundleId": t.bundleId ?? "", "path": t.url?.path ?? "", "running": t.running != nil]
         case "list_apps": return listApps()
-        case "get_app_state": return try appState(input["app"] as? String ?? "", disableDiff: input["disableDiff"] as? Bool ?? false)
+        case "get_app_state": return try appState(input["app"] as? String ?? "", disableDiff: input["disableDiff"] as? Bool ?? false, window: (input["window"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() || $0.doubleValue != $0.doubleValue.rounded() ? nil : $0.intValue })
+        case "list_menu": return try listMenu(input)
         default: break
         }
         defer { lastActionAt = Date() }
         switch op {
+        case "click_menu_item": return try clickMenuItem(input)
         case "click": return try click(input)
         case "scroll": return try scroll(input)
         case "drag": return try drag(input)

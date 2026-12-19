@@ -93,14 +93,6 @@ func appElement(_ app: NSRunningApplication) -> AXUIElement {
     }
     return el
 }
-func keyWindow(_ appEl: AXUIElement) -> AXUIElement? {
-    let isWindow = { (el: AXUIElement) in ["AXWindow", "AXSheet", "AXDialog"].contains(str(el, kAXRoleAttribute) ?? "") }
-    for name in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-        if let w = attr(appEl, name), CFGetTypeID(w) == AXUIElementGetTypeID(), isWindow(w as! AXUIElement) { return (w as! AXUIElement) }
-    }
-    return ((attr(appEl, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: isWindow)
-}
-
 // Running apps first, then the most recently used (last 14 days, from Spotlight metadata). Blocked apps are left out.
 func listApps() -> [[String: Any]] {
     var out: [String: [String: Any]] = [:]
