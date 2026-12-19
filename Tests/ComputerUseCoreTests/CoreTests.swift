@@ -464,3 +464,32 @@ final class WindowTests: XCTestCase {
         XCTAssertNotNil(ToolCatalog.validate(["app": "Dorico", "window": "2"], against: state))
     }
 }
+
+final class DisplayTests: XCTestCase {
+    private let main = CGRect(x: 0, y: 0, width: 1512, height: 982)
+
+    func testOneScreen() {
+        XCTAssertEqual(Displays.primaryHeight([main]), 982)
+        XCTAssertEqual(Displays.appKitPoint(CGPoint(x: 10, y: 20), primaryHeight: 982), CGPoint(x: 10, y: 962))
+        XCTAssertEqual(Displays.appKitFrame(CGRect(x: 100, y: 50, width: 300, height: 200), primaryHeight: 982), CGRect(x: 100, y: 732, width: 300, height: 200))
+    }
+    func testSecondScreenToTheLeftHasNegativeX() {
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        XCTAssertEqual(Displays.appKitFrame(left, primaryHeight: 982), CGRect(x: -1920, y: -98, width: 1920, height: 1080))
+        XCTAssertEqual(Displays.appKitPoint(CGPoint(x: -100, y: 30), primaryHeight: 982), CGPoint(x: -100, y: 952))
+        XCTAssertFalse(isOffscreen(CGRect(x: -500, y: 100, width: 200, height: 200), screens: [main, left]))
+        XCTAssertTrue(isOffscreen(CGRect(x: -2500, y: 100, width: 200, height: 200), screens: [main, left]))
+    }
+    func testSecondScreenAboveHasNegativeY() {
+        let above = CGRect(x: 0, y: -1080, width: 1920, height: 1080)
+        // Above the primary screen means a positive AppKit y.
+        XCTAssertEqual(Displays.appKitFrame(above, primaryHeight: 982), CGRect(x: 0, y: 982, width: 1920, height: 1080))
+        XCTAssertEqual(Displays.appKitPoint(CGPoint(x: 5, y: -10), primaryHeight: 982), CGPoint(x: 5, y: 992))
+        XCTAssertFalse(isOffscreen(CGRect(x: 100, y: -500, width: 200, height: 200), screens: [main, above]))
+    }
+    func testRealDisplaysIncludeThePrimary() {
+        let d = Displays.bounds()
+        XCTAssertFalse(d.isEmpty)
+        XCTAssertEqual(d.first?.origin, .zero)
+    }
+}

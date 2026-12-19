@@ -70,7 +70,7 @@ func context(_ input: [String: Any]) throws -> Context {
     guard AXIsProcessTrusted() else { throw Failure(ACCESSIBILITY_DENIED) }
     guard !screenLocked() else { throw Failure(SCREEN_LOCKED) }
     let target = try resolve(input["app"] as? String ?? "")
-    guard let app = target.running, !app.isTerminated, let session = sessions[app.processIdentifier], !session.elements.isEmpty || session.windowFrame != nil else {
+    guard let app = target.running, !app.isTerminated, let session = session(for: app.processIdentifier), !session.elements.isEmpty || session.windowFrame != nil else {
         throw Failure("Call get_app_state for \(target.name) first.")
     }
     Indicator.follow(app, nil, session)

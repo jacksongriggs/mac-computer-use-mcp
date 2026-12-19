@@ -142,7 +142,7 @@ func menuTarget(_ input: [String: Any]) throws -> (app: NSRunningApplication, ap
     let target = try resolve(input["app"] as? String ?? "")
     guard let app = target.running, !app.isTerminated else { throw Failure("\(target.name) is not running: call get_app_state to open it first.") }
     // The indicator follows the app being driven, not the last one read with get_app_state.
-    if let session = sessions[app.processIdentifier] { Indicator.follow(app, nil, session) }
+    if let session = session(for: app.processIdentifier) { Indicator.follow(app, nil, session) }
     return (app, appElement(app))
 }
 func menuPath(_ input: [String: Any]) throws -> [String] {

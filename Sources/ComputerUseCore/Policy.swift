@@ -18,7 +18,7 @@ public func validBundleId(_ id: String) -> Bool {
 
 public enum ApprovalMode { case ask, allowAll }
 public enum Access: Equatable { case allow, deny, ask, blocked }
-public enum Answer { case always, session, deny }
+public enum Answer: Sendable { case always, session, deny }
 
 public struct Decision: Equatable {
     public let name: String
@@ -80,7 +80,8 @@ public final class ApprovalStore {
 }
 
 /// Asks the user, once per app, before an agent uses it (MCP mode only: an app embedding the line protocol decides itself).
-public final class Approvals {
+// Used from the serial tool queue; the dialog itself hops to the main thread.
+public final class Approvals: @unchecked Sendable {
     let store: ApprovalStore
     let mode: ApprovalMode
     var session: Set<String>
@@ -113,6 +114,10 @@ public final class Approvals {
     /// A native dialog, brought to the front (the only moment this program takes focus); the user's app comes back
     /// afterwards. Unanswered after 2 minutes = refused.
     static func alert(_ appName: String, _ agentName: String) -> Answer {
+        // Called on the main thread (see check), which is the main actor.
+        MainActor.assumeIsolated { alertOnMain(appName, agentName) }
+    }
+    @MainActor private static func alertOnMain(_ appName: String, _ agentName: String) -> Answer {
         let previous = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.alertStyle = .informational
@@ -123,7 +128,7 @@ public final class Approvals {
         alert.addButton(withTitle: "Don’t Allow")
         alert.buttons[2].keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
-        let timeout = Timer(timeInterval: 120, repeats: false) { _ in NSApp.abortModal() }
+        let timeout = Timer(timeInterval: 120, repeats: false) { _ in MainActor.assumeIsolated { NSApp.abortModal() } }
         RunLoop.main.add(timeout, forMode: .modalPanel)
         let response = alert.runModal()
         timeout.invalidate()

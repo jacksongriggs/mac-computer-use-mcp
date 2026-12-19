@@ -12,8 +12,8 @@ let package = Package(
         .library(name: "ComputerUseCore", targets: ["ComputerUseCore"])
     ],
     targets: [
-        .target(name: "ComputerUseCore", swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "mac-computer-use-mcp", dependencies: ["ComputerUseCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "ComputerUseCoreTests", dependencies: ["ComputerUseCore"], swiftSettings: [.swiftLanguageMode(.v5)])
+        .target(name: "ComputerUseCore", swiftSettings: [.swiftLanguageMode(.v6)]),
+        .executableTarget(name: "mac-computer-use-mcp", dependencies: ["ComputerUseCore"], swiftSettings: [.swiftLanguageMode(.v6)]),
+        .testTarget(name: "ComputerUseCoreTests", dependencies: ["ComputerUseCore"], swiftSettings: [.swiftLanguageMode(.v6)])
     ]
 )

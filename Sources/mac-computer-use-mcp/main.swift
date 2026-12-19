@@ -86,7 +86,7 @@ case "doctor":
 
 case "permissions":
     Responsibility.disclaimIfNeeded()
-    let accessibility = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    let accessibility = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] /* the value of kAXTrustedCheckOptionPrompt, a non-Sendable global */ as CFDictionary)
     let screen = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
     print("Accessibility:     \(status(accessibility))\(accessibility ? "" : " → turn on Mac Computer Use MCP in the window macOS opened")")
     print("Screen Recording:  \(status(screen))\(screen ? "" : " → optional, for screenshots: turn it on in System Settings")")

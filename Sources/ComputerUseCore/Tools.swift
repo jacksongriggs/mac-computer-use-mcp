@@ -36,8 +36,9 @@ private func array(_ items: [String: Any], _ description: String, min: Int = 0, 
     return s
 }
 let MENU_PATH_MAX = 8
-private let APP = string("App name, full .app path, or bundle identifier (from list_apps when the name is ambiguous)", min: 1, max: 500)
-private let INDEX = number("Element index from the latest get_app_state", min: 0, max: 1_000_000, integer: true)
+// Schema dictionaries are built once at load and never mutated.
+nonisolated(unsafe) private let APP = string("App name, full .app path, or bundle identifier (from list_apps when the name is ambiguous)", min: 1, max: 500)
+nonisolated(unsafe) private let INDEX = number("Element index from the latest get_app_state", min: 0, max: 1_000_000, integer: true)
 private func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = [], readOnly: Bool = false, title: String) -> [String: Any] {
     var props = properties
     var req = required
@@ -61,7 +62,8 @@ public enum ToolCatalog {
     - Typing personal data into a form counts as sending it: say what goes where before typing it.
     """
 
-    public static let tools: [[String: Any]] = [
+    // Built once at load, never mutated.
+    public nonisolated(unsafe) static let tools: [[String: Any]] = [
         tool("list_apps", "List the apps of this Mac that can be used: those running now and those used in the last 14 days, with usage counts. To use an app you can already name, call get_app_state directly.", readOnly: true, title: "List apps"),
         tool("get_app_state", "Read an app's key window: an accessibility tree whose elements are numbered, plus a screenshot of that window alone when Screen Recording is allowed. Opens the app in the background if it is not running. Call it before acting on an app, and again after acting to see the result. After the first call the tree comes as a diff (~ changed, + added, removed IDs listed); set disableDiff for the full tree. An open modal dialog or sheet is read instead of the window behind it, and the app's other windows are listed after the tree: give window to read one of them. The menu bar is not in the tree: use list_menu and click_menu_item.",
              ["disableDiff": ["type": "boolean", "description": "Return the full tree instead of a diff"],
@@ -181,7 +183,7 @@ public final class ComputerTools: ToolExecutor {
             guard AXIsProcessTrusted() else {
                 if !accessibilityPrompted {
                     accessibilityPrompted = true
-                    _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] /* the value of kAXTrustedCheckOptionPrompt, a non-Sendable global */ as CFDictionary)
                 }
                 return .text(ACCESSIBILITY_HELP, error: true)
             }

@@ -6,7 +6,8 @@ public enum Version { public static let current = "0.1.2" }
 // Implements what a tools-only server needs (initialize, ping, tools/list, tools/call). Tool calls run one at a time
 // on a background queue, so pings are still answered while an action or an approval dialog is in progress.
 
-public final class MCPServer {
+// Messages are read on one thread and tool calls run one at a time on `queue`.
+public final class MCPServer: @unchecked Sendable {
     static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     let executor: ToolExecutor
     let write: (Data) -> Void
@@ -67,7 +68,9 @@ public final class MCPServer {
                 return reply(id, result(.text(problem, error: true)))
             }
             let agent = agentName
-            queue.async { [self] in reply(id, result(executor.call(name, arguments, agentName: agent))) }
+            // Plain JSON values, handed to the serial tool queue and not used again here.
+            nonisolated(unsafe) let id = id, args = arguments
+            queue.async { [self] in reply(id, result(executor.call(name, args, agentName: agent))) }
         default:
             fail(id, -32601, "Method not found: \(method)")
         }

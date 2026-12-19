@@ -138,7 +138,8 @@ func runKeyScript(_ steps: [KeyStep], repeats: KeyRepeat? = nil, check: (Int) th
     return releaseAll()
 }
 // ----- Real events -----
-let hidSource = CGEventSource(stateID: .hidSystemState)
+// Thread-safe CF object, created once at load, never reassigned.
+nonisolated(unsafe) let hidSource = CGEventSource(stateID: .hidSystemState)
 // Left-hand device bits (IOLLEvent.h) beside the generic masks, as a keyboard sends: some apps (JUCE, games) read them.
 private let DEVICE_BITS: [(CGEventFlags, UInt64)] = [(.maskShift, 0x02), (.maskControl, 0x01), (.maskAlternate, 0x20), (.maskCommand, 0x08)]
 func keyboardEvent(_ e: KeyEventSpec, hid: Bool) -> CGEvent? {
@@ -163,26 +164,31 @@ func checkHardwareScript(_ script: [KeyStep]) throws {
 }
 // Keys down in the system's own state during a hardware script, released if the server is stopped by a signal
 // meanwhile, so the user's keyboard isn't left with Shift held.
-private let hidLock = NSLock()
-private var hidHeld: [CGKeyCode: Bool] = [:] // code → is a modifier
-private var signalSources: [DispatchSourceSignal] = []
+private struct HidState {
+    var held: [CGKeyCode: Bool] = [:] // code → is a modifier
+    var signalSources: [SignalSource] = []
+}
+private struct SignalSource: @unchecked Sendable { let source: DispatchSourceSignal } // kept alive, never touched again
+private let hidState = Locked(HidState())
 private func trackHardware(_ e: KeyEventSpec) {
-    hidLock.lock(); defer { hidLock.unlock() }
-    if signalSources.isEmpty {
-        for sig in [SIGINT, SIGTERM, SIGHUP] {
-            signal(sig, SIG_IGN)
-            let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-            s.setEventHandler { releaseHardwareKeys(); signal(sig, SIG_DFL); raise(sig) }
-            s.resume()
-            signalSources.append(s)
+    hidState.withLock { st in
+        if st.signalSources.isEmpty {
+            for sig in [SIGINT, SIGTERM, SIGHUP] {
+                signal(sig, SIG_IGN)
+                let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+                s.setEventHandler { releaseHardwareKeys(); signal(sig, SIG_DFL); raise(sig) }
+                s.resume()
+                st.signalSources.append(SignalSource(source: s))
+            }
         }
+        if e.down { st.held[e.code] = e.modifier } else { st.held[e.code] = nil }
     }
-    if e.down { hidHeld[e.code] = e.modifier } else { hidHeld[e.code] = nil }
 }
 private func releaseHardwareKeys() {
-    hidLock.lock(); defer { hidLock.unlock() }
-    for (code, modifier) in hidHeld { keyboardEvent(KeyEventSpec(code: code, down: false, flags: [], modifier: modifier), hid: true)?.post(tap: .cghidEventTap) }
-    hidHeld = [:]
+    hidState.withLock { st in
+        for (code, modifier) in st.held { keyboardEvent(KeyEventSpec(code: code, down: false, flags: [], modifier: modifier), hid: true)?.post(tap: .cghidEventTap) }
+        st.held = [:]
+    }
 }
 
 /// press_key with steps. In the background, events go to the app's process like other keys. `foreground` brings the
