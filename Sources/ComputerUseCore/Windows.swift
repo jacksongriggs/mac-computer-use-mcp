@@ -93,7 +93,7 @@ enum Displays {
     }
     /// Pixels per point of the primary display.
     static func primaryScale() -> CGFloat {
-        guard let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()), mode.width > 0 else { return 2 }
+        guard let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()), mode.width > 0, mode.pixelWidth > 0 else { return 2 }
         return CGFloat(mode.pixelWidth) / CGFloat(mode.width)
     }
 }

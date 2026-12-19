@@ -73,11 +73,11 @@ func snapshot(_ root: AXUIElement, _ session: AppSession, clip: CGRect?) -> (nod
 func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String, _ session: AppSession) -> Screenshot? {
     guard CGPreflightScreenCaptureAccess() else { return nil }
     let done = DispatchSemaphore(value: 0)
-    // Written by the completion handler; the semaphore orders it before the read.
-    nonisolated(unsafe) var shareable: SCShareableContent?
-    SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in shareable = content; done.signal() }
+    // Written by a completion handler that may run after the wait times out, so under a lock.
+    let found = Locked<SCShareableContent?>(nil)
+    SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in found.set(content); done.signal() }
     _ = done.wait(timeout: .now() + 5)
-    let candidates = (shareable?.windows ?? []).filter { $0.owningApplication?.processID == app.processIdentifier && $0.windowLayer == 0 && $0.frame.width > 1 }
+    let candidates = (found.get?.windows ?? []).filter { $0.owningApplication?.processID == app.processIdentifier && $0.windowLayer == 0 && $0.frame.width > 1 }
     guard let window = candidates.min(by: { distance($0, windowFrame, title) < distance($1, windowFrame, title) }) else { return nil }
     // Native density (Retina = 2), reduced so the longest side stays readable for models; the image fills the frame.
     let filter = SCContentFilter(desktopIndependentWindow: window)
@@ -88,10 +88,11 @@ func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String
     config.scalesToFit = true
     config.showsCursor = false
     config.ignoreShadowsSingleWindow = true
-    nonisolated(unsafe) var image: CGImage?
-    SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { img, _ in image = img; done.signal() }
-    _ = done.wait(timeout: .now() + 8)
-    guard let image else { return nil }
+    let captured = Locked<CGImage?>(nil)
+    let shotDone = DispatchSemaphore(value: 0) // not `done`: a late first callback must not satisfy this wait
+    SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { img, _ in captured.set(img); shotDone.signal() }
+    _ = shotDone.wait(timeout: .now() + 8)
+    guard let image = captured.get else { return nil }
     session.windowID = window.windowID
     session.windowFrame = window.frame
     session.shotScale = CGFloat(image.width) / window.frame.width

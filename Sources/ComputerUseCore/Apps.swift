@@ -71,11 +71,11 @@ func launch(_ target: Target) throws -> NSRunningApplication {
     config.activates = false
     config.addsToRecentItems = false
     let done = DispatchSemaphore(value: 0)
-    // The completion handler runs on another thread; the semaphore orders its write before our read.
-    nonisolated(unsafe) var launched: NSRunningApplication?
-    nonisolated(unsafe) var failure: Error?
-    NSWorkspace.shared.openApplication(at: url, configuration: config) { app, error in launched = app; failure = error; done.signal() }
+    // The completion handler runs on another thread, and may still run after the wait times out.
+    let outcome = Locked<(app: NSRunningApplication?, error: Error?)>((nil, nil))
+    NSWorkspace.shared.openApplication(at: url, configuration: config) { app, error in outcome.set((app, error)); done.signal() }
     _ = done.wait(timeout: .now() + 20)
+    let (launched, failure) = outcome.get
     guard let app = launched else { throw Failure("Unable to open \(target.name): \(failure?.localizedDescription ?? "timed out").") }
     wait(5) { app.isFinishedLaunching }
     return app
