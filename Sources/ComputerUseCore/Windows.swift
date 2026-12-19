@@ -71,11 +71,33 @@ func isOffscreen(_ frame: CGRect, screens: [CGRect]) -> Bool {
 // ----- Reading the real windows -----
 struct AppWindows { var infos: [WindowInfo] = []; var elements: [AXUIElement] = [] }
 
-/// Screens in accessibility coordinates (origin top left of the main screen).
-func screenFrames() -> [CGRect] {
-    guard let main = NSScreen.screens.first else { return [] }
-    return NSScreen.screens.map { CGRect(x: $0.frame.minX, y: main.frame.maxY - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height) }
+/// Displays through CoreGraphics, which any thread may call (NSScreen belongs to the main thread).
+/// Rects are in accessibility coordinates: origin top left of the primary display, y down.
+enum Displays {
+    /// Active displays, primary first.
+    static func bounds() -> [CGRect] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [] }
+        let all = ids.prefix(Int(count))
+        let primary = CGMainDisplayID()
+        return all.sorted { ($0 == primary ? 0 : 1) < ($1 == primary ? 0 : 1) }.map { CGDisplayBounds($0) }
+    }
+    /// Height of the primary display: the axis AppKit's bottom-left coordinates flip around.
+    static func primaryHeight(_ displays: [CGRect] = bounds()) -> CGFloat { displays.first?.height ?? 0 }
+    /// A point in accessibility coordinates as AppKit's (origin bottom left of the primary display).
+    static func appKitPoint(_ p: CGPoint, primaryHeight: CGFloat) -> CGPoint { CGPoint(x: p.x, y: primaryHeight - p.y) }
+    /// A rect in accessibility coordinates as an AppKit frame.
+    static func appKitFrame(_ r: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+    }
+    /// Pixels per point of the primary display.
+    static func primaryScale() -> CGFloat {
+        guard let mode = CGDisplayCopyDisplayMode(CGMainDisplayID()), mode.width > 0 else { return 2 }
+        return CGFloat(mode.pixelWidth) / CGFloat(mode.width)
+    }
 }
+func screenFrames() -> [CGRect] { Displays.bounds() }
 
 // Windows in the order the app reports them, each followed by the sheets hanging from it.
 func collectWindows(_ appEl: AXUIElement) -> AppWindows {

@@ -155,7 +155,7 @@ public final class Indicator {
         return (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
     }
     // Window list coordinates start at the top-left of the main display; AppKit's at its bottom-left.
-    private func appKit(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - p.y) }
+    private func appKit(_ p: CGPoint) -> CGPoint { Displays.appKitPoint(p, primaryHeight: Displays.primaryHeight()) }
     private func cursorOrigin(_ tip: CGPoint) -> CGPoint {
         let p = appKit(tip)
         return CGPoint(x: p.x - CURSOR_PANEL / 2, y: p.y - CURSOR_PANEL / 2)
@@ -272,7 +272,7 @@ public final class Indicator {
         panel.hasShadow = false
         let view = NSView(frame: NSRect(x: 0, y: 0, width: CURSOR_PANEL, height: CURSOR_PANEL))
         view.wantsLayer = true
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let scale = Displays.primaryScale()
         view.layer?.contentsScale = scale
         // Soft dark halo under the arrow's body, as in Codex: the cursor stands out on any background. It never rotates.
         let c = CURSOR_PANEL / 2
