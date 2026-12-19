@@ -35,6 +35,7 @@ private func array(_ items: [String: Any], _ description: String, min: Int = 0, 
     if min > 0 { s["minItems"] = min }
     return s
 }
+let MENU_PATH_MAX = 8
 private let APP = string("App name, full .app path, or bundle identifier (from list_apps when the name is ambiguous)", min: 1, max: 500)
 private let INDEX = number("Element index from the latest get_app_state", min: 0, max: 1_000_000, integer: true)
 private func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = [], readOnly: Bool = false, title: String) -> [String: Any] {
@@ -62,8 +63,15 @@ public enum ToolCatalog {
 
     public static let tools: [[String: Any]] = [
         tool("list_apps", "List the apps of this Mac that can be used: those running now and those used in the last 14 days, with usage counts. To use an app you can already name, call get_app_state directly.", readOnly: true, title: "List apps"),
-        tool("get_app_state", "Read an app's key window: an accessibility tree whose elements are numbered, plus a screenshot of that window alone when Screen Recording is allowed. Opens the app in the background if it is not running. Call it before acting on an app, and again after acting to see the result. After the first call the tree comes as a diff (~ changed, + added, removed IDs listed); set disableDiff for the full tree.",
-             ["disableDiff": ["type": "boolean", "description": "Return the full tree instead of a diff"]], readOnly: true, title: "Get app state"),
+        tool("get_app_state", "Read an app's key window: an accessibility tree whose elements are numbered, plus a screenshot of that window alone when Screen Recording is allowed. Opens the app in the background if it is not running. Call it before acting on an app, and again after acting to see the result. After the first call the tree comes as a diff (~ changed, + added, removed IDs listed); set disableDiff for the full tree. An open modal dialog or sheet is read instead of the window behind it, and the app's other windows are listed after the tree: give window to read one of them. The menu bar is not in the tree: use list_menu and click_menu_item.",
+             ["disableDiff": ["type": "boolean", "description": "Return the full tree instead of a diff"],
+              "window": number("Number of a window from the list in the latest state, to read it instead of the one chosen", min: 0, max: 1000, integer: true)], readOnly: true, title: "Get app state"),
+        tool("list_menu", "List an app's menu bar, or one of its menus, without opening it on screen: each item with its shortcut and whether it is checked, disabled or has a submenu. Give path, such as [\"File\", \"Export\"], to list that menu; without it, the menu titles.", [
+            "path": array(string("Menu or submenu title", min: 1, max: 200), "Titles from the menu bar down to the menu to list", max: MENU_PATH_MAX)
+        ], readOnly: true, title: "List menu"),
+        tool("click_menu_item", "Choose a menu item by its path from the menu bar, such as [\"File\", \"Export\", \"MusicXML…\"], by its accessibility action: the app can stay in the background. Titles match exactly first, then without case or the ellipsis; if none match, the closest titles are named. Disabled items are refused. Dialogs the item opens show in get_app_state.", [
+            "path": array(string("Menu, submenu or item title", min: 1, max: 200), "Titles from the menu bar down to the item", min: 1, max: MENU_PATH_MAX)
+        ], required: ["path"], title: "Click menu item"),
         tool("click", "Click an element by index, or a point in screenshot pixels. A plain left click on an element runs its accessibility action, so the app can stay in the background.", [
             "element_index": INDEX,
             "x": number("X in screenshot pixels (with y, instead of element_index)"), "y": number("Y in screenshot pixels"),
@@ -198,6 +206,7 @@ public final class ComputerTools: ToolExecutor {
                 return ToolResult(content: content, isError: false)
             }
             let text = try Engine.perform(name, arguments) as? String ?? "Done."
+            if name == "list_menu" { return .text(text) }
             return .text("\(text) Call get_app_state to see the updated window.")
         } catch let failure as Failure {
             return .text(failure.message == ACCESSIBILITY_DENIED ? ACCESSIBILITY_HELP : failure.message, error: true)
