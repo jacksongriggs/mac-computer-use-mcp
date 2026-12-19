@@ -2,6 +2,8 @@
 
 ## Unreleased (jhg fork)
 
+- Menu bar: `list_menu` reads an app's menus (shortcuts, marks, disabled, submenus) and `click_menu_item` chooses an item by path with an accessibility press, in the background. Titles match exactly, then ignoring case and ellipsis; misses name the closest titles.
+- `get_app_state` lists an app's other windows, reads an open modal dialog or sheet before the window behind it (which it marks as blocked), and takes `window` to read another one.
 - Key scripts: `press_key` takes `steps` (`keydown shift`, `key a`, `sleep 0.3`, `keyup shift`) for held keys and chords in one call. Keys still down at the end, or when a step fails, are released. Up to 100 steps and 10 s.
 - `foreground` brings the app forward for a key script; `auto_repeat` also sends key repeats, posted as hardware events with the app in front (no ⌘ or Ctrl; keys released if the server is stopped by a signal).
 - Fix: an action that brings the app forward now brings your app back even when it fails.

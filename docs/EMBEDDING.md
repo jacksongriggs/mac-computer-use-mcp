@@ -51,7 +51,9 @@ Send one JSON object per line on stdin; one answer per line comes back on stdout
 | `request_screen_recording` | none | `{"screenRecording": bool}` (shows the macOS request once) |
 | `resolve` | `app` | `{"name", "bundleId", "path", "running"}`: use it to ask your user before the first use of an app |
 | `list_apps` | none | `[{"id", "displayName", "isRunning", "lastUsedDate"?, "useCount"?}]` |
-| `get_app_state` | `app`, `disableDiff`? | See above. `screenshot` is a base64 PNG; without the permission, `screenshotDenied: true` |
+| `get_app_state` | `app`, `disableDiff`?, `window`? | See above. `screenshot` is a base64 PNG; without the permission, `screenshotDenied: true` |
+| `list_menu` | `app`, `path`? | The menu bar, or the menu at `path`, one item per line |
+| `click_menu_item` | `app`, `path` | Confirmation sentence |
 | `click` | `app`, `element_index` or `x`+`y`, `mouse_button`?, `click_count`?, `key`? | Confirmation sentence |
 | `perform_secondary_action` | `app`, `element_index`, `action` | Confirmation sentence |
 | `set_value` | `app`, `element_index`, `value` | Confirmation sentence |
