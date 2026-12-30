@@ -12,6 +12,11 @@ let MAX_ELEMENTS = 1500, MAX_DEPTH = 60, SHOT_MAX_SIDE: CGFloat = 1568
 final class AppSession {
     var ids: [Key: Int] = [:]
     var elements: [Int: AXUIElement] = [:]
+    // ids persists across window changes. Only the current tree can receive an AX hit.
+    func containsCurrentElement(_ element: AXUIElement) -> Bool {
+        guard let id = ids[Key(el: element)], let current = elements[id] else { return false }
+        return CFEqual(current, element)
+    }
     var nextId = 0
     var lines: [Int: String] = [:]
     var windowFrame: CGRect?
@@ -115,7 +120,7 @@ func captureDistance(frame: CGRect, title: String?, layer: Int, target: CGRect, 
     // only at the AX frame (allow point rounding), never a nearby palette or menu.
     let aligned = delta <= 4
     guard layer == 0 || (layer == Int(CGWindowLevelForKey(.floatingWindow)) && aligned) else { return nil }
-    return delta + (aligned ? 0 : 50) + (title == targetTitle ? 0 : 50)
+    return delta + (title == targetTitle ? 0 : 50)
 }
 
 public func screenLocked() -> Bool { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool) ?? false }

@@ -123,7 +123,7 @@ func click(_ input: [String: Any]) throws -> String {
                 for _ in 0..<3 {
                     let role = str(el, kAXRoleAttribute) ?? ""
                     if ["AXButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle"].contains(role),
-                       actions(el).contains("AXPress"), AXUIElementPerformAction(el, kAXPressAction as CFString) == .success { return "Clicked at (\(input["x"]!), \(input["y"]!))." }
+                       c.session.containsCurrentElement(el), actions(el).contains("AXPress"), AXUIElementPerformAction(el, kAXPressAction as CFString) == .success { return "Clicked at (\(input["x"]!), \(input["y"]!))." }
                     guard let p = parent(el) else { break }
                     el = p
                 }

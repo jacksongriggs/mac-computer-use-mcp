@@ -1,3 +1,4 @@
+import ApplicationServices
 import XCTest
 @testable import ComputerUseCore
 
@@ -14,6 +15,24 @@ final class CaptureTests: XCTestCase {
             }
             XCTAssertEqual(ranked.min { $0.1 < $1.1 }?.0, 2)
         }
+    }
+
+    func testOrdinaryWindowsRetainTitlePreference() throws {
+        let same = try XCTUnwrap(captureDistance(frame: editor.offsetBy(dx: 5, dy: 0), title: "Editor",
+                                                 layer: 0, target: editor, targetTitle: "Editor"))
+        let other = try XCTUnwrap(captureDistance(frame: editor.offsetBy(dx: 1, dy: 0), title: "Other",
+                                                  layer: 0, target: editor, targetTitle: "Editor"))
+        XCTAssertLessThan(same, other)
+    }
+
+    func testOverlappingWindowHitMustBelongToCurrentTree() {
+        let session = AppSession()
+        let old = AXUIElementCreateApplication(1)
+        let selected = AXUIElementCreateApplication(getpid())
+        session.ids = [Key(el: old): 0, Key(el: selected): 1]
+        session.elements = [1: selected]
+        XCTAssertFalse(session.containsCurrentElement(old))
+        XCTAssertTrue(session.containsCurrentElement(selected))
     }
 
     func testUnrelatedPanelsAndMenusAreExcluded() {
