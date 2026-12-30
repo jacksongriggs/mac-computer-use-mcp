@@ -102,4 +102,6 @@ const state = await call('get_app_state', { app: target.bundleId });
 console.log(state.text);
 ```
 
+For floating panels, capture matches the accessibility frame against normal and floating windows. In MainStage, pointer events inside an embedded Audio Unit go to the matching Apple service window when the direct child’s process and bounds identify it uniquely. Coordinates remain relative to the panel screenshot.
+
 Queue your agents' calls if several of them share one engine: two agents typing into the same window at once is never what anyone wants.

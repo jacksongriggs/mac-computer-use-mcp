@@ -2,6 +2,7 @@
 
 ## Unreleased (jhg fork)
 
+- Fixed blank captures of floating MainStage editors and missed pointer events inside hosted Audio Units.
 - Menu bar: `list_menu` reads an app's menus (shortcuts, marks, disabled, submenus) and `click_menu_item` chooses an item by path with an accessibility press, in the background. Titles match exactly, then ignoring case and ellipsis; misses name the closest titles.
 - `get_app_state` lists an app's other windows, reads an open modal dialog or sheet before the window behind it (which it marks as blocked), and takes `window` to read another one.
 - Key scripts: `press_key` takes `steps` (`keydown shift`, `key a`, `sleep 0.3`, `keyup shift`) for held keys and chords in one call. Keys still down at the end, or when a step fails, are released. Up to 100 steps and 10 s.
