@@ -77,8 +77,13 @@ func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String
     let found = Locked<SCShareableContent?>(nil)
     SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in found.set(content); done.signal() }
     _ = done.wait(timeout: .now() + 5)
-    let candidates = (found.get?.windows ?? []).filter { $0.owningApplication?.processID == app.processIdentifier && $0.windowLayer == 0 && $0.frame.width > 1 }
-    guard let window = candidates.min(by: { distance($0, windowFrame, title) < distance($1, windowFrame, title) }) else { return nil }
+    let candidates = (found.get?.windows ?? []).compactMap { window -> (SCWindow, CGFloat)? in
+        guard window.owningApplication?.processID == app.processIdentifier,
+              let rank = captureDistance(frame: window.frame, title: window.title, layer: window.windowLayer,
+                                         target: windowFrame, targetTitle: title) else { return nil }
+        return (window, rank)
+    }
+    guard let window = candidates.min(by: { $0.1 < $1.1 })?.0 else { return nil }
     // Native density (Retina = 2), reduced so the longest side stays readable for models; the image fills the frame.
     let filter = SCContentFilter(desktopIndependentWindow: window)
     let scale = min(CGFloat(filter.pointPixelScale), SHOT_MAX_SIDE / max(window.frame.width, window.frame.height))
@@ -102,8 +107,15 @@ func capture(_ app: NSRunningApplication, _ windowFrame: CGRect, _ title: String
     guard CGImageDestinationFinalize(dest) else { return nil }
     return Screenshot(png: data as Data, width: image.width, height: image.height)
 }
-func distance(_ w: SCWindow, _ f: CGRect, _ title: String) -> CGFloat {
-    abs(w.frame.minX - f.minX) + abs(w.frame.minY - f.minY) + abs(w.frame.width - f.width) + abs(w.frame.height - f.height) + (w.title == title ? 0 : 50)
+func captureDistance(frame: CGRect, title: String?, layer: Int, target: CGRect, targetTitle: String) -> CGFloat? {
+    guard frame.width > 1, frame.height > 1 else { return nil }
+    let delta = abs(frame.minX - target.minX) + abs(frame.minY - target.minY)
+        + abs(frame.width - target.width) + abs(frame.height - target.height)
+    // MainStage raises its plug-in editors to floating level while active. Accept a panel
+    // only at the AX frame (allow point rounding), never a nearby palette or menu.
+    let aligned = delta <= 4
+    guard layer == 0 || (layer == Int(CGWindowLevelForKey(.floatingWindow)) && aligned) else { return nil }
+    return delta + (aligned ? 0 : 50) + (title == targetTitle ? 0 : 50)
 }
 
 public func screenLocked() -> Bool { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool) ?? false }

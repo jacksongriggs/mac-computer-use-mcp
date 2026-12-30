@@ -130,11 +130,11 @@ func click(_ input: [String: Any]) throws -> String {
             }
         }
     }
-    mouse(c, at, button: button, count: count, flags: flags)
+    mouse(c.pointerContext(at: at), at, button: button, count: count, flags: flags)
     return "Clicked."
 }
 func scroll(_ input: [String: Any]) throws -> String {
-    let c = try context(input)
+    var c = try context(input)
     let direction = (input["direction"] as? String ?? "down").lowercased()
     let pages = max(0.1, min((input["pages"] as? NSNumber)?.doubleValue ?? 1, 20))
     var area = c.session.windowFrame ?? .zero
@@ -143,6 +143,7 @@ func scroll(_ input: [String: Any]) throws -> String {
     else if input["x"] != nil { at = try point(c, input["x"], input["y"]) }
     else { at = CGPoint(x: area.midX, y: area.midY) }
     Indicator.cursor(at)
+    c = c.pointerContext(at: at)
     let vertical = ["up", "u", "down", "d"].contains(direction)
     let total = Double((vertical ? area.height : area.width) * 0.85) * pages
     let sign: Double = ["up", "u", "left", "l"].contains(direction) ? 1 : -1
@@ -160,10 +161,11 @@ func scroll(_ input: [String: Any]) throws -> String {
     return "Scrolled \(direction)."
 }
 func drag(_ input: [String: Any]) throws -> String {
-    let c = try context(input)
+    var c = try context(input)
     let from = try point(c, input["from_x"], input["from_y"]), to = try point(c, input["to_x"], input["to_y"])
     Indicator.cursor(from)
     Indicator.cursor(to, wait: false) // glides along with the drag events below
+    c = c.pointerContext(at: from)
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left), c)
     for i in 1...12 {
         let t = CGFloat(i) / 12
